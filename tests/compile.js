@@ -1,0 +1,30 @@
+// 実際の TeX で組む試験（lualatex・uplatex・dvipdfmx が要る。npm test には含めない）
+// 1. ひな形がすべて組める　2. 番号（\newlabel）がプレビューの番号と一致する　3. 挿入ボタンの部品を全部入れても組める
+const {execFile} = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const {ok, finish} = require('./helpers');
+const run = (cmd, args, cwd) => new Promise(r => execFile(cmd, args, {cwd, maxBuffer: 1e8, timeout: 170000}, (e, out) => r({ok: !e, out: String(out)})));
+(async () => {
+  const {parse} = await import('../js/tex.js'), {ENGINES, build} = await import('../js/templates.js'), {BLOCKS, SYMBOLS} = await import('../js/palette.js');
+  const num = fs.readFileSync(path.join(__dirname, 'numbering.tex'), 'utf8');
+  const fill = s => s.replace(/\{(ex|sec|def|ax|prop|lem|thm|eq|tab|fig):\}/g, (_, k) => '{' + k + ':' + Math.random().toString(36).slice(2) + '}').replace('|', 'x');
+  const all = e => build('blank', e, '部品').replace('\\section{はじめに}\n', () => '\\section{はじめに}\n' + BLOCKS.map(b => fill(b[1]).replace('{x}\n  \\caption', '{example-image}\n  \\caption')).join('\n').replace('\\ruby[g]{x}{}', '\\ruby[g]{x}{y}')
+    + '\n' + Object.values(SYMBOLS).flat().map(s => '$' + (Array.isArray(s) ? s[0].replace(/□/g, '2') : s) + '$').join(' '));
+  const jobs = [];
+  for (const e of Object.keys(ENGINES)) { for (const k of ['paper', 'abstract', 'logic', 'blank']) jobs.push([k, e, build(k, e, '差異論 & 100%')]); jobs.push(['parts', e, all(e)]); }
+  jobs.push(['numbering', 'lualatex', num]);
+  const one = async ([k, e, tex]) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atex-')); fs.writeFileSync(path.join(dir, 'a.tex'), tex);
+    let r; for (let i = 0; i < 2; i++) r = await run(e, ['-interaction=nonstopmode', '-halt-on-error', 'a.tex'], dir);
+    if (r.ok && e === 'uplatex') r = await run('dvipdfmx', ['a.dvi'], dir);
+    ok(r.ok && fs.existsSync(path.join(dir, 'a.pdf')), k + '/' + e + ' が組める' + (r.ok ? '' : '\n' + r.out.slice(-900)));
+    const log = fs.readFileSync(path.join(dir, 'a.log'), 'utf8'); ok(!/undefined references|multiply.defined/.test(log), k + '/' + e + ' 未解決の参照なし');
+    const aux = fs.readFileSync(path.join(dir, 'a.aux'), 'utf8'), d = parse(tex), diff = []; let n = 0;
+    for (const m of aux.matchAll(/\\newlabel\{([^}@]+)\}\{\{((?:[^{}]|\{[^{}]*\})*)\}/g)) { if (/@/.test(m[1])) continue; n++; const mine = d.labels.get(m[1])?.num, real = m[2].replace(/\\inhibitglue\s*|[{}]/g, '').replace(/（\s*/g, '（').replace(/\s*）/g, '）').replace(/ /g, ''); if (mine !== real) diff.push(m[1] + ' TeX=' + real + ' preview=' + mine); }
+    ok(!diff.length, k + '/' + e + ' 番号が一致（' + n + '件）' + diff.join(' / '));
+    const er = d.diags.filter(x => x.sev === 'error'); ok(!er.length, k + '/' + e + ' 組める原稿を誤りと言わない ' + JSON.stringify(er));
+    if (process.env.KEEP) fs.copyFileSync(path.join(dir, 'a.pdf'), path.join(process.env.KEEP, k + '-' + e + '.pdf'));
+    fs.rmSync(dir, {recursive: true});
+  };
+  const q = jobs.slice(); await Promise.all([1, 2, 3].map(async () => { while (q.length) await one(q.shift()); }));
+  finish();
+})();

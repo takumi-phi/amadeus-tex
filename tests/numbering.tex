@@ -1,0 +1,74 @@
+% 番号の付き方を TeX と突き合わせるための原稿
+\documentclass[a4paper,11pt]{ltjsarticle}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{definition}{定義}[section]
+\newtheorem{theorem}[definition]{定理}
+\newtheorem{claim}{主張}
+\newtheorem*{note}{注}
+\newtheorem{sub}{補足}[subsection]
+\numberwithin{equation}{section}
+\newcommand{\pair}[2][W]{\langle #1, #2 \rangle}
+\DeclareMathOperator{\Th}{Th}
+\title{番号}\author{A \and B}\date{}
+\begin{document}
+\maketitle
+\begin{equation}\label{eq:zero} 0=0 \end{equation}
+\section{一}\label{s:1}
+\begin{definition}\label{d:1} $\pair{R}$ \end{definition}
+\begin{theorem}[名前]\label{t:1} \[ \Th(x) \] \end{theorem}
+\subsection{一の一}\label{s:11}
+\begin{sub}\label{u:1} a \end{sub}
+\begin{sub}\label{u:2} a \end{sub}
+\subsubsection{深い}\label{s:111}
+\begin{align}
+  a &= b \label{e:1} \\
+  c &= \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \nonumber \\
+  d &= e \tag{$*$}\label{e:star} \\
+  f &= g \label{e:2}
+\end{align}
+\subsection*{番号なし}
+\subsection{一の二}\label{s:12}
+\begin{sub}\label{u:3} a \end{sub}
+\begin{claim}\label{c:1} a \end{claim}
+\begin{note} b \end{note}
+\begin{equation*} x \end{equation*}
+\section{二}\label{s:2}
+\begin{gather} a \label{g:1}\\ b \label{g:2}\end{gather}
+\begin{multline} a+b \\ +c \label{m:1}\end{multline}
+\begin{equation}\begin{split} a &= b \\ &= c \end{split}\label{sp:1}\end{equation}
+\begin{theorem}\label{t:2} a \end{theorem}
+\begin{claim}\label{c:2} a \end{claim}
+\begin{enumerate}
+  \item\label{i:1} a
+  \begin{enumerate}
+    \item b
+    \item\label{i:1b} c
+    \begin{enumerate} \item\label{i:deep} d \end{enumerate}
+  \end{enumerate}
+  \item[(x)] y
+  \item\label{i:2} z
+\end{enumerate}
+\begin{enumerate}[label=(P\arabic*)]
+  \item\label{p:1} a
+  \item\label{p:2} b
+\end{enumerate}
+\begin{enumerate}[label=(\roman*),leftmargin=3em]
+  \item a
+  \item\label{r:2} b
+\end{enumerate}
+\begin{table}[htbp]\centering\caption{表}\label{tab:1}\begin{tabular}{|l|c|}\hline a & b \\ \hline \multicolumn{2}{|c|}{c} \\ \hline\end{tabular}\end{table}
+\begin{figure}[htbp]\centering 図\caption{図\footnotemark}\label{fig:1}\end{figure}
+\footnotetext{x}
+\begin{table}[htbp]\caption{表}\label{tab:2}\end{table}
+見る：\ref{s:1}、\eqref{e:1}、\eqref{e:star}、\ref{i:1b}、\cite[第1章]{b1}、本文\footnote{脚注\ref{t:1}}。
+\appendix
+\section{付録}\label{ap:1}
+\begin{definition}\label{ap:d} a \end{definition}
+\begin{equation}\label{ap:e} x \end{equation}
+\subsection{付録の一}\label{ap:11}
+\begin{thebibliography}{99}
+  \bibitem{b1} 著者『書名』
+\end{thebibliography}
+\end{document}

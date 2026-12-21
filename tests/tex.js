@@ -1,0 +1,54 @@
+// 構文解析の単体試験（ブラウザ不要）
+const {ok, finish} = require('./helpers');
+(async () => {
+  const {parse, plain, maskComments, splitTop} = await import('../js/tex.js');
+  const {TEMPLATES, ENGINES, build} = await import('../js/templates.js');
+  const wrap = (b, pre = '') => '\\documentclass{article}\n\\usepackage{amsmath,amssymb,amsthm,enumitem,booktabs,graphicx,hyperref}\n' + pre + '\\begin{document}\n' + b + '\n\\end{document}\n';
+  const P = (b, pre) => parse(wrap(b, pre)), errs = d => d.diags.filter(x => x.sev === 'error'), L = (d, k) => d.labels.get(k)?.num;
+  const has = (d, re, line) => d.diags.some(x => re.test(x.msg) && (line === undefined || x.line === line));
+
+  for (const k in TEMPLATES) for (const e in ENGINES) { const d = parse(build(k, e, '100%の_差異 & {論}')); ok(d.diags.filter(x => x.sev !== 'info').length === 0, 'ひな形に誤り・注意がない ' + k + '/' + e + ' ' + JSON.stringify(d.diags)); ok(plain(d.meta.title) === '100%の_差異 & {論}', '題名の特殊文字 ' + k); }
+
+  let d = P('あ%注\nい\n\n% だけの行\nう\nえ');
+  ok(plain(d.nodes).replace(/^\s+|\s+$/g, '') === 'あいうえ', 'コメントと和文の改行に空白が入らない ' + JSON.stringify(plain(d.nodes)));
+  ok(plain(P('one\ntwo').nodes).trim() === 'one two', '欧文の改行は空白');
+  ok(plain(P("caf\\'e \\\"uber \\c{c}a na\\\"{\\i}ve \\ss{}").nodes).trim() === 'café über ça naïve ß', 'アクセント');
+  ok(maskComments('a\\%b%c\nd').length === 'a\\%b%c\nd'.length, 'コメントを除いても位置が変わらない');
+  ok(plain(P('\\verb|50% $x|後').nodes).trim() === '50% $x後', '\\verb の中の % と $');
+  ok(splitTop('a & {b & c} & \\begin{x}d & e\\end{x}', 'cell').length === 3, 'セルの区切りは入れ子を見ない');
+
+  // 誤りの行番号
+  const line = n => 4 + n - 1; // 本文1行目の行番号（前置きなしのとき）
+  ok(has(P('a\n$x'), /\$ が閉じられていない/, line(2)), '閉じていない $');
+  ok(has(P('a\n\\begin{quote}\nb'), /begin\{quote\} が閉じられていない/, line(2)), '閉じていない環境');
+  ok(has(P('\\begin{quote}\\begin{center}a\\end{quote}'), /center.*前に閉じられていない/), '環境の交差');
+  ok(has(P('a\\end{quote}'), /対応する \\begin がない/), '余った \\end');
+  ok(has(P('\\textbf{a'), /波括弧/), '閉じていない波括弧');
+  ok(has(P('a } b'), /対応する \{ がない/), '余った }');
+  ok(has(P('a_b'), /本文中の _/), '本文の _');
+  ok(has(P('\\ref{no}'), /label\{no\} がない/), '参照先がない');
+  ok(has(P('\\cite{no}'), /bibitem\{no\} がない/), '文献がない');
+  ok(has(P('\\label{a}'), /対象になる番号/), '番号のない \\label');
+  ok(has(P('\\section{a}\\label{a}\\section{b}\\label{a}'), /重複/), '\\label の重複');
+  ok(has(P('\\begin{align}a\n\n&=b\\end{align}'), /空行/), '数式の中の空行');
+  ok(has(P('\\begin{tabular}{l}a&b\\end{tabular}'), /列が多すぎる/), '表の列数');
+  ok(has(P('\\begin{itemize}\\end{itemize}'), /\\item がない/), '空の箇条書き');
+  ok(has(parse('\\documentclass{article}\\begin{document}$\\mathbb{N}$\\end{document}'), /amssymb/), 'パッケージの読み忘れ');
+  ok(has(parse('a'), /begin\{document\} がない/), '\\begin{document} がない');
+  ok(has(P('\\newcommand{\\emph}[1]{#1}'), /すでに定義/), '既存命令の再定義');
+  ok(!errs(P('\\begin{itemize}\\item a\\begin{itemize}\\item b\\end{itemize}\\item[x] c\\end{itemize}')).length, '入れ子の箇条書き');
+
+  // マクロ
+  d = P('\\D{あ}\\E x', '\\newcommand{\\D}[2][い]{#1#2}\n\\newcommand{\\E}{う}\n');
+  ok(plain(d.nodes).trim() === 'いあうx', '引数・省略時引数つきのマクロ ' + plain(d.nodes));
+  const t0 = Date.now(); d = P('\\A', '\\newcommand{\\A}{\\A\\A}\n');
+  ok(has(d, /自分自身/) && Date.now() - t0 < 2000, '自分を呼び続けるマクロで止まらない');
+
+  // 乱暴な入力で例外・無限ループにならない
+  const bits = ['\\begin{', 'itemize', '}', '{', '$', '$$', '\\[', '\\item', '\\', '\n\n', '%', '&', '\\\\', '\\end{', 'align', 'tabular', '[', ']', '\\section', '\\label{a}', '\\ref', '\\bibitem', 'あ', '\\verb', '|', '\\newcommand', '#1', '\\bf', '\\multicolumn', '~', '\\caption', 'thebibliography', '\\footnote'];
+  let seed = 7, bad = 0; const rnd = () => (seed = seed * 1103515245 + 12345 & 0x7fffffff) / 0x7fffffff; const t1 = Date.now();
+  for (let i = 0; i < 4000; i++) { let s = ''; for (let k = 0; k < 30; k++) s += bits[Math.floor(rnd() * bits.length)]; try { P(s); parse(s); } catch (e) { if (!bad++) console.log(JSON.stringify(s), e.stack.slice(0, 400)); } }
+  ok(!bad, '壊れた入力4000通りで例外なし（' + bad + '件）'); ok(Date.now() - t1 < 30000, '壊れた入力で止まらない ' + (Date.now() - t1) + 'ms');
+  const big = '\\section{節}\n' + '本文$x^2$と\\emph{強調}。\n\n'.repeat(20000), t2 = Date.now(); P(big); ok(Date.now() - t2 < 3000, '約50万字の解析 ' + (Date.now() - t2) + 'ms');
+  finish();
+})();

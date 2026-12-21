@@ -1,0 +1,46 @@
+# Amadeus TeX
+
+LaTeX で文書を組み立てるエディタ。.tex の原稿を書くと、番号・相互参照・数式つきの紙面がその場で出る。
+[Amadeus（論文執筆支援）](https://github.com/takumi-phi/amadeus) とは独立したアプリで、見た目・保存規則・演出を受け継ぐ。
+
+対象は拓未本人。iPad・iPhone の Safari と PC のブラウザ。
+
+## できること
+
+| 画面 | 内容 |
+| --- | --- |
+| DOCUMENTS | 文書の一覧・検索・複製・削除、.tex の読み込み（UTF-8・Shift_JIS・EUC-JP） |
+| NEW | ひな形（哲学論文・学会要旨・論理学ノート・白紙）と組版エンジン（LuaLaTeX／upLaTeX）を選ぶ |
+| 編集 | 左に原稿、右に紙面（狭い画面では切り替え）。紙面を押すとその行へ移る。`\begin{…}` の行で改行すると `\end{…}` を補う |
+| 挿入・記号・参照・検索 | 定理環境・数式・表などの部品、論理記号、`\ref`・`\cite` の一覧からの挿入、文献の追加、置換 |
+| CHECK | 閉じ忘れ、参照先・文献の欠落、`\label` の重複、パッケージの読み忘れなどを行番号つきで示す |
+| VERSIONS | 名前付きの版を残す・戻す |
+| EXPORT | .tex の書き出し、コピー、組み方の案内、プレビューの印刷 |
+| BACKUP | JSON の書き出しと復元 |
+
+## 限界
+
+- **PDF は作らない。** プレビューは確認用で、改ページ・行送りは TeX と違う。提出用は書き出した .tex を LuaLaTeX か upLaTeX で組む。
+- .bib・画像・TikZ はプレビューに出ない（原稿にはそのまま残る）。
+- 知らない命令は印を付けて表示する。パッケージが足す命令の多くはこれに当たる。
+
+## 保存
+
+ブラウザ内（IndexedDB `amadeus-tex`）。外部へは何も送らない（CSP で通信先なし）。
+
+JSON形式（schema 1）：`{app: 'amadeus-tex', schema: 1, exported, data: {docs, snapshots}, deleted: {ストア名: [{id, deleted}]}}`
+
+- `docs`：`{id, created, updated, name, source（.tex の全文）}`
+- `snapshots`：`{id, created, updated, docId, name, source}`
+
+## 構成
+
+`js/tex.js` 構文解析（純粋関数）→ `js/render.js` 紙面（KaTeX 0.19.1、MIT、`vendor/katex/` に同梱。woff2 だけを残し、katex.mjs を katex.js に改名）。`js/app.js` 画面、`js/store.js`・`js/merge.js`・`js/backup.js` は AWS（amadeus-writing）から引き継いだ保存規則。
+
+## 試験
+
+```
+npm install && npx playwright install chromium
+npm test                 # 構文解析・画面・保存
+node tests/compile.js    # 実際の TeX で組み、番号を突き合わせる（TeX Live が必要）
+```

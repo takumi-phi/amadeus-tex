@@ -1,0 +1,9 @@
+node_modules/
+test-results/
+amadeus-tex-*.json
+*.aux
+*.log
+*.dvi
+*.pdf
+*.out
+*.toc
