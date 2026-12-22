@@ -133,6 +133,38 @@ body.editing .alert{display:none}
 .fns{border-top:1px solid #9a9aa3;margin-top:36px;padding-top:8px;font-size:13.5px}
 .empty-paper{color:#5b5b64;text-align:center;padding:40px 0}
 
+/* スライド（beamer）。色は原稿の \setbeamercolor から取る。指定がなければ beamer の既定色 */
+.paper.deck{background:none;box-shadow:none;padding:0;max-width:960px;color:var(--fg);font-family:"Hiragino Sans","Yu Gothic","Noto Sans JP","Noto Sans CJK JP",sans-serif}
+.deck-sec{color:var(--muted);font-size:13px;margin:22px 0 8px;letter-spacing:.08em}
+.slide{container-type:inline-size;position:relative;aspect-ratio:var(--ar);margin:0 0 16px;background:var(--s-bg,#fff);color:var(--s-fg,#000);border:1px solid var(--line);overflow:hidden}
+.slide-b{position:absolute;inset:0;overflow:hidden;font-size:var(--fs);line-height:1.5;padding:4cqw 6.25cqw 6cqw}
+.slide-t{font-size:1.45em;font-weight:600;line-height:1.4;margin:0 -6.25cqw 1.1em;padding:0 6.25cqw;color:var(--s-tfg,var(--s-st,#3333b3));background:var(--s-tbg,none)}
+.slide-t::after{content:"";display:block;width:8.75cqw;height:.32cqw;margin-top:.35em;background:var(--s-btb,var(--s-st,#3333b3))}
+.slide-s{margin:-1em 0 1em;opacity:.75}
+.slide-n{position:absolute;right:6.25cqw;bottom:2.2cqw;font-size:1.7cqw;line-height:1;opacity:.6}
+.slide.cover .slide-n{display:none}
+.slide p{text-indent:0;text-align:left}.slide p+p{margin-top:.5em}
+.slide .titleblock{position:absolute;left:0;right:0;top:0;bottom:0;margin:0;text-align:left;padding:0 6.25cqw 0 30cqw}
+.slide .titleblock::before{content:"";position:absolute;left:0;right:0;top:50%;height:.32cqw;background:var(--s-btb,var(--s-st,#3333b3))}
+.slide .doc-title{height:calc(50cqw / var(--ar) - 2.5cqw);display:flex;flex-direction:column;justify-content:flex-end;font-size:1.7em;font-weight:600;margin:0 0 5.5cqw}
+.slide .doc-author{font-size:1em}.slide .doc-date,.slide .doc-sub{font-size:.9em;opacity:.65}
+.blk{margin:.6em 0}.blk-t{padding:.12em .4em;color:var(--s-bt,var(--s-st,#3333b3));background:var(--s-btb,none);font-weight:600}.blk-b{padding:.12em .4em .25em;background:var(--s-bb,none)}
+.alertblock .blk-t{color:var(--s-at,var(--s-al,#f00));background:var(--s-atb,none)}.alertblock .blk-b{background:var(--s-ab,none)}
+.exampleblock .blk-t{color:var(--s-et,#008000);background:var(--s-etb,none)}.exampleblock .blk-b{background:var(--s-eb,none)}
+.slide .thm{margin:.6em 0;padding:0 .4em .25em;background:var(--s-bb,none)}.slide .thm>.lead-p>.thm-head{display:block;margin:0 -.4em .12em;padding:.12em .4em;color:var(--s-bt,var(--s-st,#3333b3));background:var(--s-btb,none)}
+.slide .proof{margin:.6em 0}.slide .proof .thm-head{color:var(--s-st,#3333b3)}
+.slide .s-alert{color:var(--s-al,#f00)}.slide .s-structure,.slide .mark,.slide .toc .no{color:var(--s-st,#3333b3)}
+.columns{display:flex;justify-content:space-between;gap:1em;margin:.4em 0}.column{flex:1 1 0;min-width:0}.columns>p{display:none}
+.slide .ref,.slide .fnref{color:inherit;text-decoration:underline dotted;text-underline-offset:.2em}.slide .ref.bad{color:#b3122e}
+.slide .toc>div{margin:.7em 0;font-weight:400}.slide .dmath{margin:.6em 0}.slide .katex{font-size:1.05em}.slide .caption{font-size:.9em}
+.slide .fns{position:absolute;left:6.25cqw;right:12cqw;bottom:1.6cqw;margin:0;padding-top:.3em;font-size:.72em}
+.slide .tl{margin:.5em 0}.slide .ph{border-color:currentColor;color:inherit;opacity:.6;font-size:.8em}
+.slide td{padding:.15em .7em}.slide tr.top td{border-top-color:currentColor}.slide tr.bot td{border-bottom-color:currentColor}
+.slide pre{font-size:.85em}
+.slide.over::after{content:"1枚に入りきらない見込み";position:absolute;left:0;bottom:0;background:#b3122e;color:#fff;font-size:12px;line-height:1.6;padding:0 8px}
+.deck .now{box-shadow:-3px 0 0 #d9a534}.deck .slide.now{box-shadow:0 0 0 2px #d9a534}
+.slide.flash,.slide .flash{animation:none;outline:2px solid #d9a534}
+
 @media (max-width:640px){.ed-preview{padding:8px}.paper{padding:26px 18px}.abstract{margin:0 8px 20px}}
 /* 番号つきの式は、幅が足りないとき番号に重ねず横に送る */
 .dmath .katex-display>.katex>.katex-html:has(>.katex-tag){min-width:max-content;padding:0 3.4em}
@@ -147,5 +179,6 @@ body.editing .alert{display:none}
   .ed-body[data-pane] .ed-preview{display:block!important;overflow:visible;background:none;padding:0}
   .paper .now{box-shadow:none}
   .paper{box-shadow:none;max-width:none;padding:0;background:none}
+  .slide{break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}.deck-sec,.slide.over::after{display:none}
   .sec{break-after:avoid}.float,.dmath{break-inside:avoid}
 }

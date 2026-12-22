@@ -48,16 +48,19 @@ export function bare(src) {
 
 // たためる範囲。a は見出しの行の終わり、b は次の同格の見出しの直前（どちらも改行の位置）。間の [a, b) を隠す
 const LV = {part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5};
+// スライドは 6（どの見出しよりも内側）
 export function foldables(src, s = bare(src)) {
-  const heads = [], re = /\\(?:(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]\n]*\]\s*)?\{([^\n]*)|(begin)\{(document|thebibliography)\}|(end)\{document\}|(documentclass|appendix|frontmatter|mainmatter|backmatter)(?![a-zA-Z@]))/g;
+  const deck = /\\documentclass\s*(\[[^\]]*\])?\s*\{beamer\}/.test(s), heads = [], re = /\\(?:(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]\n]*\]\s*)?\{([^\n]*)|(begin)\{(document|thebibliography|frame)\}(?:<[^>\n]*>)?(?:\[[^\]\n]*\])*(?:\{([^\n]*))?|(end)\{document\}|(documentclass|appendix|frontmatter|mainmatter|backmatter)(?![a-zA-Z@]))/g;
   const book = /\\documentclass\s*(\[[^\]]*\])?\s*\{[^}]*(book|report)\}|\\documentclass\s*\[[^\]]*(book|report)[^\]]*\]\s*\{jlreq\}/.test(s), bd = s.indexOf('\\begin{document}'); let last = -1;
   for (const m of s.matchAll(re)) {
-    if (m.index < bd && !m[6] && m[4] !== 'document') continue; // プリアンブルの中の定義は見出しではない
+    if (m.index < bd && !m[7] && m[4] !== 'document') continue; // プリアンブルの中の定義は見出しではない
     const ls = src.lastIndexOf('\n', m.index - 1) + 1; if (ls === last) continue; last = ls;
     const e = src.indexOf('\n', m.index), end = e < 0 ? src.length : e;
     if (m[1]) heads.push({s: ls, a: end, level: LV[m[1]], title: /^(?:[^{}]|\{[^{}]*\})*/.exec(m[2])[0]});
+    else if (m[4] === 'frame') heads.push({s: ls, a: end, level: 6, title: /^(?:[^{}]|\{[^{}]*\})*/.exec(m[5] || '')[0] || 'スライド'});
+    else if (m[4] === 'thebibliography' && deck) last = -1; // スライドの中の文献は見出しにならない
     else if (m[4] === 'thebibliography') heads.push({s: ls, a: end, level: book ? 0 : 1, title: '参考文献'});
-    else if (m[6] === 'documentclass') heads.push({s: ls, a: end, level: -2, title: 'プリアンブル'});
+    else if (m[7] === 'documentclass') heads.push({s: ls, a: end, level: -2, title: 'プリアンブル'});
     else heads.push({s: ls, a: end, level: -3}); // 区切るだけで、たためない
   }
   const out = [], up = [], seen = new Map();

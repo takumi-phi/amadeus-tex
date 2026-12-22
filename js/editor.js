@@ -102,7 +102,7 @@ export function createEditor(ta, {onFold = () => {}, onNotice = () => {}} = {}) 
     const d = ins.length - (q - p); let opened = 0;
     folds = folds.filter(f => { if (q <= f.a) { f.a += d; f.b += d; return true; } if (p >= f.b) return true; opened++; return false; });
     text = text.slice(0, p) + ins + text.slice(q);
-    const n = folds.length; folds = folds.filter(f => { const s = text.lastIndexOf('\n', f.a - 1) + 1; return text[f.a] === '\n' && /\\(part|chapter|(sub){0,2}section|(sub)?paragraph|documentclass|begin\{thebibliography\})/.test(text.slice(s, f.a)); }); // 見出しでなくなったら開く
+    const n = folds.length; folds = folds.filter(f => { const s = text.lastIndexOf('\n', f.a - 1) + 1; return text[f.a] === '\n' && /\\(part|chapter|(sub){0,2}section|(sub)?paragraph|documentclass|begin\{(thebibliography|frame)\})/.test(text.slice(s, f.a)); }); // 見出しでなくなったら開く
     if (opened || n !== folds.length) keep();
   }
   function record(p, del, ins, before, after, typed) {

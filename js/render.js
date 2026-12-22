@@ -43,6 +43,7 @@ export function render(doc) {
       }
       case 'ruby': { const r = $e('ruby'); fill(r, n.c); r.append($e('rt', '', n.rt)); return r; }
       default: {
+        if (n.cls && n.t === 'span') return fill($e('span', n.cls), n.c);
         if (n.c?.some(BLOCKISH)) { const d = $e('div', n.t); blocks(d, n.c); return d; }
         const e = $e(TAGS[n.t] || 'span', n.t === 'span' ? '' : n.t); fill(e, n.c); return e;
       }
@@ -68,16 +69,22 @@ export function render(doc) {
     let e;
     switch (n.t) {
       case 'dmath': return math(n, true);
-      case 'sec': { e = heading('sec sec' + n.level, secLevel(n.level), n); if (n.num) e.append($e('span', 'no', n.num)); return fill(e, n.c); }
+      case 'frame': return slide(n);
+      case 'block': { e = $e('div', 'blk ' + n.kind); e.dataset.line = n.line; if (n.title.length) e.append(fill($e('div', 'blk-t'), n.title)); const b = $e('div', 'blk-b'); blocks(b, n.c); e.append(b); return e; }
+      case 'sec': {
+        if (doc.deck) { e = heading('deck-sec', 2, n); e.append((n.num ? n.num + '　' : '') + plain(n.c)); return e; } // 節はスライドに出ない。区切りだけ示す
+        e = heading('sec sec' + n.level, secLevel(n.level), n); if (n.num) e.append($e('span', 'no', n.num)); return fill(e, n.c); }
       case 'title': {
         e = $e('div', 'titleblock'); e.dataset.line = n.line;
         const t = heading('doc-title', 1); fill(t, doc.meta.title || []); e.append(t);
+        if (doc.meta.subtitle) e.append(fill($e('div', 'doc-sub'), doc.meta.subtitle));
         if (doc.meta.author) e.append(fill($e('div', 'doc-author'), doc.meta.author));
+        if (doc.meta.institute) e.append(fill($e('div', 'doc-date'), doc.meta.institute));
         if (!doc.meta.date) e.append($e('div', 'doc-date', new Date().toLocaleDateString('ja-JP', {year: 'numeric', month: 'long', day: 'numeric'})));
         else if (doc.meta.date.length) e.append(fill($e('div', 'doc-date'), doc.meta.date));
         return e;
       }
-      case 'toc': { e = $e('div', 'toc'); e.append(heading('sec sec' + (doc.book ? 0 : 1), 2, {line: n.line})); e.firstChild.textContent = '目次'; for (const o of doc.outline) if (o.num && o.level <= 3) { const r = go($e('div', 'toc' + o.level), o.id); r.append($e('span', 'no', o.num), o.text); e.append(r); } return e; }
+      case 'toc': { e = $e('div', 'toc'); if (!doc.deck) e.append(heading('sec sec' + (doc.book ? 0 : 1), 2, {line: n.line})); if (!doc.deck) e.firstChild.textContent = '目次'; for (const o of doc.outline) if (o.num && o.level <= 3) { const r = go($e('div', 'toc' + o.level), o.id); r.append($e('span', 'no', o.num), o.text); e.append(r); } return e; }
       case 'thm': case 'proof': {
         e = $e('div', n.t); e.dataset.line = n.line; if (n.id) e.dataset.anchor = n.id;
         const h = $e('span', 'thm-head');
@@ -104,22 +111,36 @@ export function render(doc) {
       case 'rule': return $e('hr');
       case 'abstract': e = $e('div', 'abstract'); e.append($e('div', 'abs-head', n.title)); break;
       case 'bib': {
-        e = $e('div', 'bib'); const h = heading('sec sec' + n.level, 2, n); h.textContent = n.title; e.append(h);
+        e = $e('div', 'bib'); const h = heading('sec sec' + n.level, 2, n); h.textContent = n.title; if (n.title) e.append(h);
         for (const it of n.items) { const li = $e('div', 'li'), b = $e('div', 'body'); li.dataset.line = it.line; li.dataset.anchor = it.id; blocks(b, it.c); li.append($e('span', 'mark', '[' + it.n + ']'), b); e.append(li); }
         return e;
       }
-      default: e = $e('div', n.cls || '');
+      default: e = $e('div', n.cls || ''); if (n.w) e.style.flex = '0 1 ' + n.w * 100 + '%';
     }
     if (n.line) e.dataset.line = n.line;
     return blocks(e, n.c || []);
   }
 
-  const root = blocks($e('div', 'paper'), doc.nodes);
-  if (doc.footnotes.length) {
+  const notes = (a, b) => {
     const f = $e('div', 'fns');
-    doc.footnotes.forEach((c, i) => { const r = $e('div', 'li'), b = $e('div', 'body'); r.dataset.anchor = 'fn-' + (i + 1); blocks(b, c || []); r.append($e('span', 'mark', String(doc.fnNo[i])), b); f.append(r); });
-    root.append(f);
+    for (let i = a; i < b; i++) { const r = $e('div', 'li'), d = $e('div', 'body'); r.dataset.anchor = 'fn-' + (i + 1); blocks(d, doc.footnotes[i] || []); r.append($e('span', 'mark', String(doc.fnNo[i])), d); f.append(r); }
+    return f;
+  };
+  // 1枚のスライド。文字の大きさは紙の幅（128mm か 160mm など、高さ約 90mm）に対する比で決め、TeX と近い字詰めにする
+  function slide(n) {
+    const s = $e('div', 'slide'), b = $e('div', 'slide-b'), cover = n.c.some(x => x.t === 'title'); s.dataset.line = n.line; s.dataset.anchor = n.id; if (cover) s.classList.add('cover');
+    if (n.title.length) { const h = heading('slide-t', 2, n); fill(h, n.title); b.append(h); } if (n.sub.length) b.append(fill($e('div', 'slide-s'), n.sub));
+    blocks(b, n.c); if (n.to > n.from) b.append(notes(n.from, n.to)); s.append(b, $e('span', 'slide-n', String(n.n))); return s;
   }
+
+  const root = $e('div', 'paper' + (doc.deck ? ' deck' : ''));
+  if (doc.deck) {
+    const {ar, pt} = doc.deck, set = (k, v) => root.style.setProperty(k, v), c = doc.scheme, mm = {[4 / 3]: 128, [16 / 9]: 160, [16 / 10]: 160, [14 / 9]: 140, [5 / 4]: 125, [3 / 2]: 135, 1.41: 148.5}[ar] || 128;
+    set('--ar', ar); set('--fs', pt * 0.3515 / mm * 100 + 'cqw');
+    for (const [k, v] of Object.entries({'--s-fg': 'normal text/fg', '--s-bg': 'normal text/bg', '--s-st': 'structure/fg', '--s-al': 'alerted text/fg', '--s-tfg': 'frametitle/fg', '--s-tbg': 'frametitle/bg', '--s-bt': 'block title/fg', '--s-btb': 'block title/bg', '--s-bb': 'block body/bg', '--s-at': 'block title alerted/fg', '--s-atb': 'block title alerted/bg', '--s-ab': 'block body alerted/bg', '--s-et': 'block title example/fg', '--s-etb': 'block title example/bg', '--s-eb': 'block body example/bg'})) if (c[v]) set(k, c[v]);
+  }
+  blocks(root, doc.nodes);
+  if (doc.footnotes.length && !doc.deck) root.append(notes(0, doc.footnotes.length));
   return {root, diags};
 }
 

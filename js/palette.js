@@ -1,5 +1,7 @@
-// 挿入部品。| は挿入後のカーソル位置、選択中の文字があればそこに入る。4つ目が 'book' のものは章のあるクラスでだけ出す
+// 挿入部品。| は挿入後のカーソル位置、選択中の文字があればそこに入る。4つ目が 'book'（章のあるクラス）・'deck'（スライド）のものは、その文書でだけ出す
 export const BLOCKS = [
+  ['スライド', '\\begin{frame}{|}\n  \n\\end{frame}\n', 1, 'deck'], ['囲み', '\\begin{block}{|}\n  \n\\end{block}\n', 1, 'deck'], ['囲み（強調）', '\\begin{alertblock}{|}\n  \n\\end{alertblock}\n', 1, 'deck'],
+  ['2段組', '\\begin{columns}[T,onlytextwidth]\n  \\begin{column}{0.48\\textwidth}\n    |\n  \\end{column}\n  \\begin{column}{0.48\\textwidth}\n    \n  \\end{column}\n\\end{columns}\n', 1, 'deck'], ['段階表示', '\\pause\n', 1, 'deck'], ['強調色', '\\alert{|}', 0, 'deck'],
   ['章', '\\chapter{|}\n', 1, 'book'], ['節', '\\section{|}\n', 1], ['小節', '\\subsection{|}\n', 1], ['段落見出し', '\\paragraph{|}\n', 1],
   ['定義', '\\begin{definition}[]\\label{def:}\n  |\n\\end{definition}\n', 1], ['公理', '\\begin{axiom}\\label{ax:}\n  |\n\\end{axiom}\n', 1],
   ['命題', '\\begin{proposition}\\label{prop:}\n  |\n\\end{proposition}\n', 1], ['補題', '\\begin{lemma}\\label{lem:}\n  |\n\\end{lemma}\n', 1],

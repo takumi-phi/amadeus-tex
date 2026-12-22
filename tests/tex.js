@@ -23,6 +23,12 @@ const {ok, finish} = require('./helpers');
   ok(d.outline.map(o => o.num).join() === '第I部,第1章,1.1,第2章,付録A' && L(d, 'c') === '1' && L(d, 'a') === 'A', '章・部・付録の見出しと参照 ' + d.outline.map(o => o.num)); ok(d.fnNo.join() === '1,1', '脚注の番号は章ごと');
   ok(B('\\chapter{A}', 'book').outline[0].num === 'Chapter 1', '欧文クラスの章'); ok(has(P('\\chapter{a}'), /chapter は article では使えない/), '章のないクラスで \\chapter');
 
+  // スライド
+  const S = (b, o = 'aspectratio=169,notheorems') => parse('\\documentclass[' + o + ']{beamer}\n\\definecolor{x}{HTML}{112233}\\setbeamercolor{normal text}{fg=x,bg=red!50}\n\\begin{document}\n' + b + '\n\\end{document}');
+  d = S('\\section{甲}\n\\begin{frame}<1->[t]{題\\alert<2>{名}}\\only<1>{あ}\\pause\\begin{itemize}\\item<2-> い\\end{itemize}\\end{frame}\n\\begin{frame}\\frametitle{後}\\footnote{注}\\begin{block}<2>{囲み}う\\end{block}\\end{frame}');
+  ok(!d.diags.length, 'スライドの命令に誤り・注意がない ' + JSON.stringify(d.diags)); ok(d.outline.map(o => (o.slide || o.num) + o.text).join() === '1甲,1題名,2後', 'スライドの見出しと枚数 ' + JSON.stringify(d.outline.map(o => o.text))); ok(d.scheme['normal text/fg'] === '#112233' && !d.scheme['normal text/bg'], '色は確かなものだけ取る'); ok(!/[<>]/.test(plain(d.nodes)), '段階表示の指定が本文に出ない ' + plain(d.nodes));
+  ok(!errs(S('\\begin{frame}\\begin{theorem}a\\end{theorem}\\end{frame}', '')).length && has(S('\\begin{frame}\\begin{theorem}a\\end{theorem}\\end{frame}'), /theorem は定義が見つからない/), 'beamer が用意する定理環境'); ok(has(S('\\begin{frame}{a}'), /begin\{frame\} が閉じられていない/), '閉じていないスライド');
+
   // 誤りの行番号
   const line = n => 4 + n - 1; // 本文1行目の行番号（前置きなしのとき）
   ok(has(P('a\n$x'), /\$ が閉じられていない/, line(2)), '閉じていない $');

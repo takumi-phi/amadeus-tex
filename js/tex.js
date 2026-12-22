@@ -14,6 +14,7 @@ const SKIP = {noindent: 0, indent: 0, centering: 0, raggedright: 0, raggedleft: 
   tiny: 0, scriptsize: 0, footnotesize: 0, small: 0, normalsize: 0, large: 0, Large: 0, LARGE: 0, huge: 0, Huge: 0, leavevmode: 0, frenchspacing: 0, allowdisplaybreaks: 0, qedhere: 0, sloppypar: 0,
   vspace: 1, hspace: 1, pagestyle: 1, thispagestyle: 1, pagenumbering: 1, bibliographystyle: 1, nocite: 1, index: 1, phantomsection: 0, theoremstyle: 1, usetikzlibrary: 1, hypersetup: 1, geometry: 1, graphicspath: 1, input: 1, include: 1,
   setlength: 2, addtolength: 2, addcontentsline: 3, markboth: 2, markright: 1, linespread: 1, enlargethispage: 1, captionsetup: 1, allowbreak: 0, columnbreak: 0};
+const BEAMER_SKIP = {usetheme: 1, usecolortheme: 1, usefonttheme: 1, useinnertheme: 1, useoutertheme: 1, setbeamerfont: 2, setbeamersize: 1, setbeamercovered: 1, setbeameroption: 1, setbeamertemplate: 2, defbeamertemplate: 2, addtobeamertemplate: 3, beamertemplatenavigationsymbolsempty: 0, usebeamerfont: 1, usebeamercolor: 1, usebeamertemplate: 1, logo: 1, titlegraphic: 1, subject: 1, keywords: 1, note: 1, pause: 0, AtBeginSection: 1, AtBeginSubsection: 1, transfade: 0, hypertarget: 2, vspace: 1};
 const CHARS = {LaTeX: 'LaTeX', TeX: 'TeX', LuaLaTeX: 'LuaLaTeX', ldots: '…', dots: '…', textellipsis: '…', S: '§', P: '¶', copyright: '©', textbackslash: '\\', textasciitilde: '~', textasciicircum: '^', textbar: '|', textless: '<', textgreater: '>',
   quad: '\u2003', qquad: '\u2003\u2003', ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ', textendash: '–', textemdash: '—', textquoteleft: '‘', textquoteright: '’',
   textquotedblleft: '“', textquotedblright: '”', guillemotleft: '«', guillemotright: '»', pounds: '£', textregistered: '®', texttrademark: '™', textdegree: '°', textbullet: '•', dag: '†', ddag: '‡', thinspace: '\u2009', space: ' ', slash: '/', enspace: '\u2002'};
@@ -159,15 +160,40 @@ class Parser {
       if (name in CHARS) { if (star) this.i--; eat(); if (this.s.startsWith('{}', this.i)) this.i += 2; put(CHARS[name]); continue; }
       if (name.length === 1 && ACCENTS[name]) { put(this.accent(name)); continue; }
       if (name in SKIP) { eat(); this.opt(); for (let k = 0; k < SKIP[name]; k++) { this.opt(); this.arg(name); } if (name === 'input' || name === 'include') this.diag('info', '\\' + name + ' の中身はプレビューに出ない', line); if (name === 'par') push({t: 'par'}); continue; }
-      const h = this.command(name, star, line);
+      if (this.st.deck && name in BEAMER_SKIP) { this.over(); for (let k = 0; k < BEAMER_SKIP[name]; k++) { this.opt(); if (k && !this.peek('{')) break; this.arg(name); } eat(); continue; }
+      const h = (this.st.deck && this.beamer(name, line)) || this.command(name, star, line);
       if (h === undefined) {
         this.diag('info', '\\' + name + ' はプレビュー未対応（書き出した .tex ではそのまま残る）', line);
         push({t: 'unk', v: '\\' + name, line});
-      } else if (h) push(h);
+      } else if (h && h.t !== 'none') push(h);
     }
     flush();
     if (stop) this.diag('error', '\\begin{' + stop + '} が閉じられていない（\\end{' + stop + '} がない）', openLine);
     return out;
+  }
+
+  // ---- スライド（beamer） ----
+  peek(c) { let j = this.i; while (j < this.end && /\s/.test(this.s[j])) j++; return this.s[j] === c; }
+  over() { const m = /<[^<>\n]*>/y; m.lastIndex = this.i; const r = m.exec(this.s); if (r) this.i = m.lastIndex; return !!r; } // 段階表示の <1-> は読み飛ばす
+  beamer(name, line) {
+    const st = this.st;
+    switch (name) {
+      case 'titlepage': return {t: 'title', line};
+      case 'subtitle': case 'institute': this.opt(); st.meta[name] = this.inner(this.arg(name)); return {t: 'none'};
+      case 'frametitle': case 'framesubtitle': { this.over(); this.opt(); const c = this.inner(this.arg(name)); if (st.frame) { st.frame[name === 'frametitle' ? 'title' : 'sub'] = c; } return {t: 'none'}; }
+      case 'alert': case 'structure': this.over(); return {t: 'span', cls: 's-' + name, c: this.inner(this.arg(name)), line};
+      case 'only': case 'onslide': case 'uncover': case 'visible': case 'invisible': this.over(); return this.peek('{') ? {t: 'span', c: this.inner(this.arg(name)), line} : {t: 'none'};
+      case 'column': this.opt(); this.arg(name); return {t: 'none'};
+      case 'definecolor': { const n = this.strArg(name), m = this.strArg(name), v = this.strArg(name).trim(); if (m === 'HTML' && /^[0-9a-f]{6}$/i.test(v)) st.colors[n] = '#' + v; return {t: 'none'}; }
+      case 'setbeamercolor': { if (this.peek('*')) this.i++; const n = this.strArg(name).trim(), v = this.strArg(name); for (const m of v.matchAll(/\b(fg|bg)\s*=\s*([a-zA-Z]\w*)(?=\s*(,|$))/g)) if (st.colors[m[2]]) st.scheme[n + '/' + m[1]] = st.colors[m[2]]; return {t: 'none'}; }
+    }
+  }
+  frame(full, line) {
+    const st = this.st, f = {t: 'frame', title: [], sub: [], line, n: ++st.frames, id: st.anchor(), from: st.footnotes.length}, at = st.outline.length;
+    this.over(); this.opt(); this.opt(); if (this.s[this.i] === '{') { f.title = this.inner(this.arg(full)); if (this.s[this.i] === '{') f.sub = this.inner(this.arg(full)); }
+    const save = st.frame; st.frame = f; st.outline.push({level: 6, text: '', num: '', line, id: f.id, slide: f.n}); const o = st.outline[at];
+    st.open.push({env: full, line}); f.c = this.run(full, line); st.open.pop(); st.frame = save; f.to = st.footnotes.length;
+    o.text = plain(f.title) || (f.c.some(n => n.t === 'title') ? '表紙' : ''); return f;
   }
 
   accent(ch) {
@@ -247,6 +273,8 @@ class Parser {
       return [{t: 'verb', v: this.s.slice(a, e).replace(env === 'lstlisting' ? /^\[[^\]]*\]/ : /^/, '').replace(/^\n|\n$/g, '').replace(/\0/g, '')}];
     }
     const thm = st.theorems[full];
+    if (st.deck && env === 'frame') return [this.frame(full, line)];
+    if (st.deck) this.over();
     const body = () => { st.open.push({env: full, line}); const r = this.run(full, line); st.open.pop(); return r; };
     if (thm) {
       const note = this.inner(this.opt()), num = thm.star ? '' : st.step(thm.counter);
@@ -271,9 +299,12 @@ class Parser {
       const nodes = this.withItems('bibitem', full, line); st.open.pop();
       for (const it of nodes) { const n = st.bib.size + 1; if (st.bib.has(it.key)) this.diag('warn', '\\bibitem{' + it.key + '} が重複している', it.line); st.bib.set(it.key, {n: it.label || String(n), id: 'bib-' + n, line: it.line}); items.push({...it, n: it.label || n, id: 'bib-' + n}); }
       const title = st.word(st.book ? 'bibname' : 'refname', '参考文献'), level = st.book ? 0 : 1, id = st.anchor();
-      st.outline.push({level, text: title, num: '', line, id});
-      return [{t: 'bib', title, level, items, line, id}];
+      if (!st.deck) st.outline.push({level, text: title, num: '', line, id}); // スライドでは見出しが付かない
+      return [{t: 'bib', title: st.deck ? '' : title, level, items, line, id}];
     }
+    if (st.deck && /^(block|alertblock|exampleblock)$/.test(env)) { const title = this.inner(this.arg(full)); return [{t: 'block', kind: env, title, c: body(), line}]; }
+    if (st.deck && env === 'columns') { this.opt(); return [{t: 'div', cls: 'columns', c: body(), line}]; }
+    if (st.deck && env === 'column') { this.opt(); const w = parseFloat(this.strArg(full)); return [{t: 'div', cls: 'column', w: w > 0 && w <= 1 ? w : 0, c: body(), line}]; }
     if (env === 'abstract') return [{t: 'abstract', title: st.word('abstractname', '概要'), c: body(), line}];
     if (['quote', 'quotation', 'verse', 'center', 'flushright', 'flushleft', 'document', 'small', 'footnotesize', 'minipage', 'multicols', 'screen', 'itembox', 'titlepage', 'spacing', 'framed'].includes(env)) {
       if (env === 'minipage') { this.opt(); this.arg(); } if (env === 'multicols' || env === 'spacing') this.arg(); if (env === 'itembox') { this.opt(); this.arg(); }
@@ -290,7 +321,7 @@ class Parser {
     for (let m; (m = re.exec(this.s)) && m.index < this.end;) {
       if (m[1] === 'begin') { d++; if (/^(verbatim|lstlisting)/.test(m[2])) { const e = this.s.indexOf('\\end{' + m[2] + '}', m.index); if (e > 0) re.lastIndex = e; } }
       else if (m[1] === 'end') { if (d === 0) { if (cur) cur.b = m.index; end = m.index; if (m[2] !== full) this.diag('error', '\\begin{' + full + '}（' + line + '行）が \\end{' + m[2] + '} の前に閉じられていない', this.line(m.index)); else end += close.length; break; } d--; }
-      else if (m[3] === cmd && d === 0) { if (cur) cur.b = m.index; else if (this.str([this.i, m.index]).trim()) this.diag('error', '最初の \\' + cmd + ' より前に文がある', line); cur = {a: re.lastIndex, b: this.end, line: this.line(m.index)}; items.push(cur); }
+      else if (m[3] === cmd && d === 0) { if (cur) cur.b = m.index; else if (this.str([this.i, m.index]).trim()) this.diag('error', '最初の \\' + cmd + ' より前に文がある', line); if (this.st.deck) { const o = /\s*<[^<>\n]*>/y; o.lastIndex = re.lastIndex; if (o.test(this.s)) re.lastIndex = o.lastIndex; } cur = {a: re.lastIndex, b: this.end, line: this.line(m.index)}; items.push(cur); }
     }
     if (end < 0) { this.diag('error', '\\begin{' + full + '} が閉じられていない（' + close + ' がない）', line); end = this.end; }
     if (!items.length) this.diag('error', '\\begin{' + full + '} に \\' + cmd + ' がない', line);
@@ -359,6 +390,11 @@ class Parser {
       case 'documentclass': {
         const o = this.opt(); st.cls = this.strArg(name);
         st.book = /(book|report)$/.test(st.cls) || (st.cls === 'jlreq' && !!o && /(^|,)\s*(book|report)\s*(,|$)/.test(this.str(o)));
+        if (st.cls === 'beamer') {
+          const os = o ? this.str(o) : ''; st.deck = {ar: {169: 16 / 9, 1610: 16 / 10, 149: 14 / 9, 141: 1.41, 54: 5 / 4, 32: 3 / 2}[/aspectratio=(\d+)/.exec(os)?.[1]] || 4 / 3, pt: +/(?:^|,)\s*(\d+)pt/.exec(os)?.[1] || 11};
+          for (const p of ['amsmath', 'amssymb', 'amsthm', 'graphicx', 'hyperref', 'xcolor']) st.packages.add(p);
+          if (!/notheorems/.test(os)) for (const [k, t] of Object.entries({theorem: 'Theorem', corollary: 'Corollary', fact: 'Fact', lemma: 'Lemma', problem: 'Problem', solution: 'Solution', definition: 'Definition', definitions: 'Definitions', example: 'Example', examples: 'Examples'})) { st.theorems[k] = {title: t, counter: 'theorem', star: false}; st.counters.theorem = 0; }
+        }
         if (st.book) { st.depth = st.cls === 'jlreq' ? 3 : 2; for (const k of ['equation', 'figure', 'table']) { st.within[k] = 'chapter'; st.soft.add(k); } }
         return null;
       }
@@ -376,7 +412,7 @@ class Parser {
       case 'and': return {t: 'text', v: '　'};
       case 'maketitle': if (!st.meta.title) this.diag('warn', '\\maketitle の前に \\title{…} がない', line); return {t: 'title', line};
       case 'tableofcontents': return {t: 'toc', line};
-      case 'appendix': st.appendix = true; st.counters.section = 0; if (st.book) st.counters.chapter = 0; return null;
+      case 'appendix': if (st.deck) return null; st.appendix = true; st.counters.section = 0; if (st.book) st.counters.chapter = 0; return null;
       case 'today': return {t: 'text', v: new Date().toLocaleDateString('ja-JP', {year: 'numeric', month: 'long', day: 'numeric'})};
       case 'newcommand': case 'renewcommand': case 'providecommand': case 'DeclareRobustCommand': {
         const n = this.strArg(name).replace(/^\\/, ''), k = this.opt(), d = this.opt(), body = this.str(this.arg(name));
@@ -471,6 +507,7 @@ export function parse(source) {
   const st = {
     lineOf, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
     labels: new Map(), refs: [], cites: [], bib: new Map(), footnotes: [], fnNo: [], fnBase: 0, outline: [], open: [], target: null, float: null, enumDepth: 0, enumPrefix: '', anchors: 0, expansions: 0, extBib: false, cls: '', appendix: false,
+    deck: null, frame: null, frames: 0, colors: Object.create(null), scheme: Object.create(null), // スライド（beamer）
     book: false, depth: 3, mainmatter: true, soft: new Set(), // book：章のあるクラス　depth：番号を付ける深さ　soft：章が 0 の間は章番号を付けないカウンタ
     diag(sev, msg, line) { const k = sev + line + msg; if (!seen.has(k)) { seen.add(k); this.diags.push({sev, msg, line}); } },
     anchor() { return 'a' + ++this.anchors; },
@@ -527,5 +564,5 @@ export function parse(source) {
   if (bd >= 0) for (const [re, pkg, ok] of NEEDS) { const m = re.exec(s); if (m && !ok.some(p => st.packages.has(p))) st.diag('error', '\\usepackage{' + pkg + '} が必要（' + m[0].slice(0, 24) + '）', lineOf(m.index)); }
   const macros = {}; for (const [k, m] of Object.entries(st.macros)) if (m.opt == null) macros['\\' + k] = m.body;
   st.diags.sort((a, b) => a.line - b.line);
-  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
+  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, deck: st.deck, scheme: st.scheme, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
 }

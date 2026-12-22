@@ -214,7 +214,7 @@ function refresh() {
     const r = render(doc);
     diags = [...doc.diags, ...r.diags].sort((a, b) => a.line - b.line);
     if (!r.root.childNodes.length) r.root.append(el('div', '本文を書くと、ここに紙面が出る', 'empty-paper'));
-    box.replaceChildren(r.root); box.scrollTop = y;
+    box.replaceChildren(r.root); box.scrollTop = y; fitSlides();
   } catch (e) { console.error(e); diags = [{sev: 'warn', line: 1, msg: 'プレビューを作れなかった（原稿は無事）：' + e.message}]; }
   const n = diags.filter(d => d.sev === 'error').length;
   $('checkBtn').textContent = 'CHECK' + (n ? ' ' + n : ''); $('checkBtn').classList.toggle('has-error', n > 0);
@@ -222,6 +222,8 @@ function refresh() {
   $('checkBtn').setAttribute('aria-label', '点検：誤り' + n + '件');
   cursor(); if (['check', 'outline'].includes(sheet)) renderSheet();
 }
+// 1枚に入りきらない見込みのスライドに印を付ける（字の大きさは紙に対する比なので、画面の幅によらない）
+function fitSlides() { for (const s of $('previewBox').querySelectorAll('.slide')) if (s.clientHeight) s.classList.toggle('over', s.firstChild.scrollHeight > s.firstChild.clientHeight + 2); }
 const cursorLine = () => { let n = 1; const v = src.value, e = src.selectionStart; for (let i = 0; i < e; i++) if (v.charCodeAt(i) === 10) n++; return n; };
 function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; if (sheet === 'outline') markHere(); markNow(); }
 src.addEventListener('input', () => { changed(); clearTimeout(previewTimer); previewTimer = setTimeout(() => { refresh(); follow(); }, PREVIEW_DELAY); });
@@ -307,7 +309,7 @@ $('foldAll').onclick = () => { src.folded ? src.openAll() : src.foldAll(); curso
 $('undo').onclick = () => { src.focus({preventScroll: true}); src.undo(); };
 $('redo').onclick = () => { src.focus({preventScroll: true}); src.redo(); };
 
-function pane(p) { $('edBody').dataset.pane = p; for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.pane === p); if (p === 'preview') { if (previewTimer) refresh(); follow(true); } }
+function pane(p) { $('edBody').dataset.pane = p; for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.pane === p); if (p === 'preview') { if (previewTimer) refresh(); fitSlides(); follow(true); } }
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => pane(b.dataset.pane);
 
 // ---- 補助の欄 -------------------------------------------------------------
@@ -338,7 +340,7 @@ async function renderSheet() {
   } else if (name === 'outline') {
     out = outlineView();
   } else if (name === 'insert') {
-    out = [group('grid', BLOCKS.filter(b => !b[3] || doc?.book).map(([n, s, b]) => btn(n, () => insert(s, !!b))))];
+    out = [group('grid', BLOCKS.filter(b => !b[3] || doc?.[b[3]]).map(([n, s, b]) => btn(n, () => insert(s, !!b))))];
   } else if (name === 'symbols') {
     const tabs = group('grid', Object.keys(SYMBOLS).map(k => { const b = btn(k, () => { symTab = k; renderSheet(); }); b.setAttribute('aria-pressed', k === symTab); return b; })); tabs.classList.add('seg');
     const g = group('grid sym', SYMBOLS[symTab].map(s => { const [show, put] = Array.isArray(s) ? s : [s, s], b = btn('', () => insert(put)); b.title = put.replace('|', ''); b.setAttribute('aria-label', b.title); try { katex.render(show, b, {strict: false}); } catch { b.textContent = show; } return b; }));
@@ -395,7 +397,7 @@ function outlineView() {
         const c = closed.has(r.key), t = btn(c ? '▸' : '▾', () => { const n = new Set(closed); n.has(r.key) ? n.delete(r.key) : n.add(r.key); closed = n; saveFold(foldId, [...n]); draw(r.key); }, 'tw-btn');
         t.setAttribute('aria-expanded', !c); t.setAttribute('aria-label', name + ' の中'); t.dataset.key = r.key; row.append(t);
       }
-      const go = btn((r.o.num ? r.o.num + '　' : '') + name, () => jump(h ? h.first : r.o.line), 'go');
+      const go = btn((r.o.slide ? r.o.slide + '枚目　' : r.o.num ? r.o.num + '　' : '') + name, () => jump(h ? h.first : r.o.line), 'go');
       if (h) go.append(el('small', h.n + '件')); else if (closed.has(r.key) && r.kids && !s) go.append(el('small', '中に' + r.kids));
       row.append(go); return row;
     }));
@@ -455,7 +457,7 @@ async function versions(id) {
 }
 
 function exportPanel() {
-  const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/.test(src.value.slice(0, 600)), file = safeName(ed.rec.name) + '.tex';
+  const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/i.test(src.value.slice(0, 600)), file = safeName(ed.rec.name) + '.tex';
   const save1 = btn('.tex を書き出す', async () => { const ok = await saveFile(src.value, file, 'application/x-tex;charset=utf-8'); status(ok ? file + ' を書き出した' : '書き出せなかった。コピーを使う', !ok); }, 'primary');
   const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(src.value); status('コピーした'); } catch { src.focus(); src.setSelectionRange(0, src.value.length); status('コピーできないため全選択した', true); } });
   const out = [group('actions', [save1, copy])];

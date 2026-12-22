@@ -9,7 +9,8 @@ const run = (cmd, args, cwd) => new Promise(r => execFile(cmd, args, {cwd, maxBu
   const fill = s => s.replace(/\{(ex|sec|def|ax|prop|lem|thm|eq|tab|fig):\}/g, (_, k) => '{' + k + ':' + Math.random().toString(36).slice(2) + '}').replace('|', 'x');
   const all = e => build('blank', e, '部品').replace('\\section{はじめに}\n', () => '\\section{はじめに}\n' + BLOCKS.filter(b => !b[3]).map(b => fill(b[1]).replace('{x}\n  \\caption', '{example-image}\n  \\caption')).join('\n').replace('\\ruby[g]{x}{}', '\\ruby[g]{x}{y}')
     + '\n' + Object.values(SYMBOLS).flat().map(s => '$' + (Array.isArray(s) ? s[0].replace(/□/g, '2') : s) + '$').join(' '));
-  const jobs = [];
+  const jobs = [], deck = e => build('slides', e, '部品').replace('\\end{document}', () => BLOCKS.filter(b => b[3] === 'deck').map(b => { const t = fill(b[1]); return /begin\{frame/.test(t) ? t : '\\begin{frame}\n' + t + '\n\\end{frame}'; }).join('\n') + '\n\\end{document}');
+  for (const e of Object.keys(ENGINES)) jobs.push(['deck-parts', e, deck(e)]);
   for (const e of Object.keys(ENGINES)) { for (const k of Object.keys(TEMPLATES)) jobs.push([k, e, build(k, e, '差異論 & 100%')]); jobs.push(['parts', e, all(e)]); }
   jobs.push(['numbering', 'lualatex', num]);
   const chap = fs.readFileSync(path.join(__dirname, 'chapters.tex'), 'utf8'), as = (o, c) => chap.replace('[a4paper,11pt]{ltjsbook}', () => '[' + o + ']{' + c + '}');
