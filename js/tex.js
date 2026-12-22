@@ -27,7 +27,8 @@ const NEEDS = [
   [/\\begin\{proof\}|\\newtheorem\*|\\theoremstyle/, 'amsthm', ['amsthm', 'ntheorem']],
   [/\\includegraphics/, 'graphicx', ['graphicx']],
   [/\\(ruby|kenten)(?![a-zA-Z])/, 'pxrubrica', ['pxrubrica', 'luatexja-ruby', 'okumacro']],
-  [/\\(url|href)(?![a-zA-Z])/, 'hyperref', ['hyperref', 'url']],
+  [/\\href(?![a-zA-Z])/, 'hyperref', ['hyperref']],
+  [/\\url(?![a-zA-Z])/, 'url', ['url', 'hyperref', 'xurl']],
   [/\\(toprule|midrule|bottomrule)(?![a-zA-Z])/, 'booktabs', ['booktabs']],
   [/\\begin\{tikzpicture\}/, 'tikz', ['tikz', 'tikz-cd', 'pgfplots']],
   [/\\mathscr(?![a-zA-Z])/, 'mathrsfs', ['mathrsfs', 'unicode-math']],
@@ -39,19 +40,40 @@ const NEEDS = [
 const alpha = (n, up) => { let s = ''; while (n > 0) { n--; s = String.fromCharCode((up ? 65 : 97) + n % 26) + s; n = Math.floor(n / 26); } return s; };
 const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { s += r; n -= v; } return s; };
 
+// \verb の範囲。\verb の後の空白（改行は1つまで）は読み飛ばし、区切りは同じ行で閉じる。閉じていなければ null（後続の行を隠さない）
+export function verbSpan(src, i) {
+  const m = /\\verb\*?[ \t]*(?:\n[ \t]*)?([^a-zA-Z*\s])/y; m.lastIndex = i; const w = m.exec(src);
+  if (!w) return undefined;
+  const a = m.lastIndex, e = src.indexOf(w[1], a), nl = src.indexOf('\n', a);
+  return e < 0 || (nl >= 0 && nl < e) ? null : {a, e};
+}
+const VERB_ENV = /\\begin[ \t]*(?:\n[ \t]*)?\{(verbatim\*?|lstlisting|comment)\}/y;
+
 // コメントを NUL で埋める（長さを変えない＝位置がそのまま行番号に使える）。行末のコメントは改行ごと消えるのが TeX の規則
 export function maskComments(src) {
   const out = src.split('');
-  const verb = /\\begin\{(verbatim\*?|lstlisting|comment)\}/y;
   for (let i = 0; i < src.length; i++) {
     if (src[i] === '\\') {
-      verb.lastIndex = i; const m = verb.exec(src);
-      if (m) { const e = src.indexOf('\\end{' + m[1] + '}', i); if (e < 0) break; i = e + 4; continue; }
-      const v = /\\verb\*?([^a-zA-Z*\s])/y; v.lastIndex = i; const w = v.exec(src);
-      if (w) { const e = src.indexOf(w[1], v.lastIndex); if (e > 0) { i = e; continue; } }
+      VERB_ENV.lastIndex = i; const m = VERB_ENV.exec(src);
+      if (m) { const e = src.indexOf('\\end{' + m[1] + '}', VERB_ENV.lastIndex); if (e < 0) break; i = e + 4; continue; }
+      const w = verbSpan(src, i);
+      if (w) { i = w.e; continue; }
       i++; continue;
     }
     if (src[i] === '%') { while (i < src.length && src[i] !== '\n') out[i++] = '\0'; if (i < src.length) out[i] = '\0'; }
+  }
+  return out.join('');
+}
+
+// 逐語部分（\verb・verbatim・lstlisting・comment の中身）を空白で埋める（長さは変えない）。パッケージの点検で例示を数えないため
+export function maskVerbatim(src) {
+  const out = src.split('');
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] !== '\\') continue;
+    VERB_ENV.lastIndex = i; const m = VERB_ENV.exec(src);
+    if (m) { const a = VERB_ENV.lastIndex, e = src.indexOf('\\end{' + m[1] + '}', a); const z = e < 0 ? src.length : e; for (let k = a; k < z; k++) if (out[k] !== '\n') out[k] = ' '; if (e < 0) break; i = e + 4; continue; }
+    const w = verbSpan(src, i);
+    if (w) { for (let k = w.a; k < w.e; k++) out[k] = ' '; i = w.e; continue; }
   }
   return out.join('');
 }
@@ -447,7 +469,7 @@ class Parser {
       case 'href': { this.arg(name); return {t: 'span', c: this.inner(this.arg(name)), line}; }
       case 'textcolor': { this.opt(); this.arg(name); return {t: 'span', c: this.inner(this.arg(name)), line}; }
       case 'color': { this.opt(); this.arg(name); return null; }
-      case 'verb': { if (star) { /* \verb* */ } const d = this.s[this.i], e = this.s.indexOf(d, this.i + 1); if (e < 0 || e > this.end) { this.diag('error', '\\verb が閉じられていない', line); return null; } const v = this.s.slice(this.i + 1, e); this.i = e + 1; return {t: 'tt', c: [{t: 'text', v}], line}; }
+      case 'verb': { const r = /[ \t]*(?:\n[ \t]*)?/y; r.lastIndex = this.i; r.exec(this.s); const j = r.lastIndex, d = this.s[j], e = this.s.indexOf(d, j + 1), nl = this.s.indexOf('\n', j + 1); if (!d || /[a-zA-Z*\s]/.test(d) || e < 0 || e > this.end || (nl >= 0 && nl < e)) { this.diag('error', '\\verb が閉じられていない', line); return null; } const v = this.s.slice(j + 1, e); this.i = e + 1; return {t: 'tt', c: [{t: 'text', v}], line}; }
       case 'qed': return {t: 'text', v: '□'};
       case 'hrule': case 'hrulefill': return {t: 'rule'};
       case 'rule': this.opt(); this.arg(name); this.arg(name); return null;
@@ -561,7 +583,8 @@ export function parse(source) {
   for (const r of st.refs) if (!st.labels.has(r.key)) st.diag('error', '参照先 \\label{' + r.key + '} がない', r.line);
   for (const c of st.cites) if (!st.bib.has(c.key)) st.diag(st.extBib ? 'info' : 'error', st.extBib ? '\\cite{' + c.key + '} は .bib 側で確認する' : '文献 \\bibitem{' + c.key + '} がない', c.line);
   const cited = new Set(st.cites.map(c => c.key)); for (const [k, b] of st.bib) if (!cited.has(k)) st.diag('info', '文献 ' + k + ' は本文で引用されていない', b.line);
-  if (bd >= 0) for (const [re, pkg, ok] of NEEDS) { const m = re.exec(s); if (m && !ok.some(p => st.packages.has(p))) st.diag('error', '\\usepackage{' + pkg + '} が必要（' + m[0].slice(0, 24) + '）', lineOf(m.index)); }
+  const sv = bd >= 0 ? maskVerbatim(s) : s;
+  if (bd >= 0) for (const [re, pkg, ok] of NEEDS) { const m = re.exec(sv); if (m && !ok.some(p => st.packages.has(p))) st.diag('error', '\\usepackage{' + pkg + '} が必要（' + m[0].slice(0, 24) + '）', lineOf(m.index)); }
   const macros = {}; for (const [k, m] of Object.entries(st.macros)) if (m.opt == null) macros['\\' + k] = m.body;
   st.diags.sort((a, b) => a.line - b.line);
   return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, deck: st.deck, scheme: st.scheme, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};

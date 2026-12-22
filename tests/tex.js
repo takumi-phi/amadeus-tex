@@ -40,6 +40,21 @@ const {ok, finish} = require('./helpers');
   ok(has(P('a_b'), /本文中の _/), '本文の _');
   ok(has(P('\\ref{no}'), /label\{no\} がない/), '参照先がない');
   ok(has(P('\\cite{no}'), /bibitem\{no\} がない/), '文献がない');
+  // パッケージの点検（RD-20261222-006）：逐語部分は数えない、\href と \url の必要条件は別
+  const R = (pre, b) => parse('\\documentclass{article}\n' + pre + '\\begin{document}\n' + b + '\n\\end{document}\n'), pk = (d, re) => d.diags.some(x => x.sev === 'error' && re.test(x.msg));
+  ok(!pk(R('', '\\verb|\\href| と \\verb+\\mathbb+ は例'), /usepackage/), '\\verb の中の命令はパッケージ不足にしない');
+  ok(!pk(R('', '\\begin{verbatim}\n\\href{a}{b} \\begin{align}\n\\end{verbatim}'), /usepackage/), 'verbatim の中の命令はパッケージ不足にしない');
+  ok(pk(R('', '\\verb|x| \\href{http://a}{b}'), /hyperref\} が必要/), '\\verb の外の \\href は点検する');
+  ok(pk(R('\\usepackage{url}\n', '\\href{http://a}{b}'), /hyperref\} が必要/), 'url だけで \\href を使うと hyperref 不足');
+  ok(!pk(R('\\usepackage{url}\n', '\\url{http://a}'), /usepackage/), 'url だけで \\url は不足なし');
+  ok(!pk(R('\\usepackage{hyperref}\n', '\\href{http://a}{b} \\url{c}'), /usepackage/), 'hyperref があれば \\href・\\url とも不足なし');
+  ok(pk(R('', '\\url{c}'), /url\} が必要/), '何も読み込まずに \\url');
+  // たきな独立レビュー（2026-12-24）の再現3例
+  ok(!pk(R('', '\\verb |\\href|'), /usepackage|verb が閉じられていない/), '\\verb の後に空白があっても逐語として扱う');
+  ok(!pk(R('', '\\begin {verbatim}\n\\href{x}{y}\n\\end{verbatim}'), /usepackage/), '\\begin の後に空白がある verbatim も点検から除く');
+  d = R('', '\\verb|unfinished\n\\href{x}{y}\n\\verb|example|');
+  ok(pk(d, /verb が閉じられていない/) && pk(d, /hyperref\} が必要/), '閉じていない \\verb は次の行の命令を隠さない ' + JSON.stringify(d.diags));
+  ok(plain(R('', '\\verb |a%b|').nodes).trim() === 'a%b', '\\verb の後の空白は区切りにしない');
   ok(has(P('\\label{a}'), /対象になる番号/), '番号のない \\label');
   ok(has(P('\\section{a}\\label{a}\\section{b}\\label{a}'), /重複/), '\\label の重複');
   ok(has(P('\\begin{align}a\n\n&=b\\end{align}'), /空行/), '数式の中の空行');
