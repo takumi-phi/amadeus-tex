@@ -1,5 +1,10 @@
 # 変更履歴
 
+## v0.4.1（2026-12-24）
+
+- CHECK のパッケージ点検を直した（RD-20261222-006、紅莉栖班の指摘とたきなの独立レビュー）。`\verb`・verbatim・lstlisting・comment の中に書いた命令は数えない。`\verb |…|` や `\begin {verbatim}` のように空白を挟んだ書き方も逐語として扱う。閉じていない `\verb` は次の行以降の命令を隠さない
+- `\href` は hyperref、`\url` は url・hyperref・xurl のどれかがあれば足りる、と分けた
+
 ## v0.4.0（2026-12-22）
 
 - 学会発表のスライドのひな形 SLIDES（beamer、16:9、Amadeus の配色）を追加
