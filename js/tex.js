@@ -5,7 +5,7 @@
 
 const CJK = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u30FF]/;
 const MATH_ENVS = ['equation', 'align', 'gather', 'multline', 'displaymath', 'math', 'eqnarray', 'alignat', 'flalign'];
-const SECTIONS = {part: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5};
+const SECTIONS = {part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5};
 const FONT_CMDS = {textbf: 'b', emph: 'em', textit: 'em', textsl: 'em', texttt: 'tt', textsc: 'sc', underline: 'u', textgt: 'b', textrm: 'span', textmd: 'span', textnormal: 'span', textsf: 'sf', textmc: 'span', mbox: 'span', hbox: 'span', text: 'span', textsuperscript: 'sup', textsubscript: 'sub', kenten: 'kenten'};
 const FONT_DECLS = {bfseries: 'b', bf: 'b', itshape: 'em', it: 'em', em: 'em', ttfamily: 'tt', tt: 'tt', scshape: 'sc', gtfamily: 'b', sffamily: 'sf'};
 // 表示に影響しない命令：引数の数だけ読み飛ばす（値は {} の個数。[] は常に読み飛ばす）
@@ -13,7 +13,7 @@ const SKIP = {noindent: 0, indent: 0, centering: 0, raggedright: 0, raggedleft: 
   smallskip: 0, medskip: 0, bigskip: 0, vfill: 0, hfill: 0, relax: 0, null: 0, protect: 0, normalfont: 0, rmfamily: 0, mcfamily: 0, mdseries: 0, upshape: 0, selectfont: 0, makeatletter: 0, makeatother: 0,
   tiny: 0, scriptsize: 0, footnotesize: 0, small: 0, normalsize: 0, large: 0, Large: 0, LARGE: 0, huge: 0, Huge: 0, leavevmode: 0, frenchspacing: 0, allowdisplaybreaks: 0, qedhere: 0, sloppypar: 0,
   vspace: 1, hspace: 1, pagestyle: 1, thispagestyle: 1, pagenumbering: 1, bibliographystyle: 1, nocite: 1, index: 1, phantomsection: 0, theoremstyle: 1, usetikzlibrary: 1, hypersetup: 1, geometry: 1, graphicspath: 1, input: 1, include: 1,
-  setlength: 2, addtolength: 2, setcounter: 2, addtocounter: 2, addcontentsline: 3, markboth: 2, markright: 1, linespread: 1, enlargethispage: 1, captionsetup: 1, allowbreak: 0, columnbreak: 0};
+  setlength: 2, addtolength: 2, addcontentsline: 3, markboth: 2, markright: 1, linespread: 1, enlargethispage: 1, captionsetup: 1, allowbreak: 0, columnbreak: 0};
 const CHARS = {LaTeX: 'LaTeX', TeX: 'TeX', LuaLaTeX: 'LuaLaTeX', ldots: '…', dots: '…', textellipsis: '…', S: '§', P: '¶', copyright: '©', textbackslash: '\\', textasciitilde: '~', textasciicircum: '^', textbar: '|', textless: '<', textgreater: '>',
   quad: '\u2003', qquad: '\u2003\u2003', ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ', textendash: '–', textemdash: '—', textquoteleft: '‘', textquoteright: '’',
   textquotedblleft: '“', textquotedblright: '”', guillemotleft: '«', guillemotright: '»', pounds: '£', textregistered: '®', texttrademark: '™', textdegree: '°', textbullet: '•', dag: '†', ddag: '‡', thinspace: '\u2009', space: ' ', slash: '/', enspace: '\u2002'};
@@ -270,8 +270,9 @@ class Parser {
       this.arg(full); const items = []; st.open.push({env: full, line});
       const nodes = this.withItems('bibitem', full, line); st.open.pop();
       for (const it of nodes) { const n = st.bib.size + 1; if (st.bib.has(it.key)) this.diag('warn', '\\bibitem{' + it.key + '} が重複している', it.line); st.bib.set(it.key, {n: it.label || String(n), id: 'bib-' + n, line: it.line}); items.push({...it, n: it.label || n, id: 'bib-' + n}); }
-      st.outline.push({level: 1, text: st.word('refname', '参考文献'), num: '', line});
-      return [{t: 'bib', title: st.word('refname', '参考文献'), items, line}];
+      const title = st.word(st.book ? 'bibname' : 'refname', '参考文献'), level = st.book ? 0 : 1, id = st.anchor();
+      st.outline.push({level, text: title, num: '', line, id});
+      return [{t: 'bib', title, level, items, line, id}];
     }
     if (env === 'abstract') return [{t: 'abstract', title: st.word('abstractname', '概要'), c: body(), line}];
     if (['quote', 'quotation', 'verse', 'center', 'flushright', 'flushleft', 'document', 'small', 'footnotesize', 'minipage', 'multicols', 'screen', 'itembox', 'titlepage', 'spacing', 'framed'].includes(env)) {
@@ -344,23 +345,38 @@ class Parser {
   // ---- 個別の命令。undefined を返すと未対応、null は何も表示しない ----
   section(name, star, line) {
     const level = SECTIONS[name], st = this.st; const o = this.opt(); void o;
+    if (!level && st.cls && !st.book) this.diag('error', '\\chapter は ' + st.cls + ' では使えない（ltjsbook・jsbook などの本のクラスで使う）', line);
     const c = this.inner(this.arg(name)); let num = '';
-    if (!star && level && level <= 3) { num = st.stepSection(level); st.target = {num, kind: 'sec'}; }
+    if (!star && level <= 3 && (level < 0 || level <= st.depth) && (level || st.mainmatter)) { num = st.stepSection(level); st.target = {num, kind: level < 0 ? 'part' : level ? 'sec' : 'chap'}; }
     const id = st.anchor(); if (num) st.target.id = id;
-    st.outline.push({level, text: plain(c), num, line, id});
-    return {t: 'sec', level, num, c, id, line};
+    const no = st.headNum(level, num);
+    st.outline.push({level, text: plain(c), num: no, line, id});
+    return {t: 'sec', level, num: no, c, id, line};
   }
   command(name, star, line) {
     const st = this.st;
     switch (name) {
-      case 'documentclass': { this.opt(); st.cls = this.strArg(name); return null; }
+      case 'documentclass': {
+        const o = this.opt(); st.cls = this.strArg(name);
+        st.book = /(book|report)$/.test(st.cls) || (st.cls === 'jlreq' && !!o && /(^|,)\s*(book|report)\s*(,|$)/.test(this.str(o)));
+        if (st.book) { st.depth = st.cls === 'jlreq' ? 3 : 2; for (const k of ['equation', 'figure', 'table']) { st.within[k] = 'chapter'; st.soft.add(k); } }
+        return null;
+      }
+      case 'frontmatter': case 'backmatter': st.mainmatter = false; return null;
+      case 'mainmatter': st.mainmatter = true; return null;
+      case 'setcounter': case 'addtocounter': {
+        const k = this.strArg(name), v = parseInt(this.strArg(name), 10); if (Number.isNaN(v)) return null;
+        if (k === 'secnumdepth') st.depth = name === 'setcounter' ? v : st.depth + v;
+        else if (k in st.counters) st.counters[k] = name === 'setcounter' ? v : st.counters[k] + v;
+        return null;
+      }
       case 'usepackage': case 'RequirePackage': { this.opt(); for (const p of this.strArg(name).split(',')) st.packages.add(p.trim()); return null; }
       case 'title': case 'author': case 'date': { this.opt(); st.meta[name] = this.inner(this.arg(name)); return null; }
-      case 'thanks': { const c = this.inner(this.arg(name)); st.footnotes.push(c); return {t: 'fn', n: st.footnotes.length}; }
+      case 'thanks': { const c = this.inner(this.arg(name)); const n = st.footnotes.push(c); st.fnNo.push(n - st.fnBase); return {t: 'fn', n, no: n - st.fnBase}; }
       case 'and': return {t: 'text', v: '　'};
       case 'maketitle': if (!st.meta.title) this.diag('warn', '\\maketitle の前に \\title{…} がない', line); return {t: 'title', line};
       case 'tableofcontents': return {t: 'toc', line};
-      case 'appendix': st.appendix = true; st.counters.section = 0; return null;
+      case 'appendix': st.appendix = true; st.counters.section = 0; if (st.book) st.counters.chapter = 0; return null;
       case 'today': return {t: 'text', v: new Date().toLocaleDateString('ja-JP', {year: 'numeric', month: 'long', day: 'numeric'})};
       case 'newcommand': case 'renewcommand': case 'providecommand': case 'DeclareRobustCommand': {
         const n = this.strArg(name).replace(/^\\/, ''), k = this.opt(), d = this.opt(), body = this.str(this.arg(name));
@@ -377,7 +393,7 @@ class Parser {
         if (!share) { st.counters[counter] = 0; if (within) st.within[counter] = this.str(within).trim(); }
         st.theorems[env] = {title, counter, star}; return null;
       }
-      case 'numberwithin': { const a = this.strArg(name), b = this.strArg(name); st.within[a] = b; return null; }
+      case 'numberwithin': { const a = this.strArg(name), b = this.strArg(name); st.within[a] = b; st.soft.delete(a); return null; }
       case 'label': { const k = this.strArg(name), t = st.target; if (!t) this.diag('warn', '\\label{' + k + '} の対象になる番号がない', line); st.label(k, t?.num ?? '??', t?.kind, line, t?.id); return null; }
       case 'ref': case 'eqref': case 'autoref': case 'cref': case 'Cref': case 'pageref': { const k = this.strArg(name); st.refs.push({key: k, line}); return {t: 'ref', key: k, paren: name === 'eqref', page: name === 'pageref', auto: /ref$/.test(name) && ['autoref', 'cref', 'Cref'].includes(name), line}; }
       case 'cite': case 'citep': case 'citet': case 'parencite': case 'textcite': case 'autocite': {
@@ -386,7 +402,7 @@ class Parser {
         return {t: 'cite', keys, note: this.inner(o2 || o), line};
       }
       case 'bibliography': case 'addbibresource': case 'printbibliography': this.opt(); if (name !== 'printbibliography') this.arg(name); st.extBib = true; if (name === 'addbibresource') return null; return {t: 'box', v: '参考文献（.bib は組版時に読み込まれる。プレビューには出ない）'};
-      case 'footnote': { this.opt(); const n = st.footnotes.push(null); st.footnotes[n - 1] = this.inner(this.arg(name)); return {t: 'fn', n, line}; }
+      case 'footnote': { this.opt(); const n = st.footnotes.push(null), no = n - st.fnBase; st.fnNo.push(no); st.footnotes[n - 1] = this.inner(this.arg(name)); return {t: 'fn', n, no, line}; }
       case 'caption': { this.opt(); const f = st.float; if (!f) { this.diag('error', '\\caption は figure・table の中でだけ使える', line); this.arg(name); return null; }
         const num = star ? '' : st.step(f); st.target = {num, kind: f, id: st.anchor()}; return {t: 'caption', head: st.word(f + 'name', f === 'table' ? '表' : '図') + num, c: this.inner(this.arg(name)), id: st.target.id, line}; }
       case 'includegraphics': { this.opt(); return {t: 'box', v: '画像：' + this.strArg(name), line}; }
@@ -453,16 +469,40 @@ export function parse(source) {
   const lineOf = p => { let a = 0, b = starts.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (starts[m] <= p) a = m; else b = m - 1; } return a + 1; };
   const seen = new Set();
   const st = {
-    lineOf, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
-    labels: new Map(), refs: [], cites: [], bib: new Map(), footnotes: [], outline: [], open: [], target: null, float: null, enumDepth: 0, enumPrefix: '', anchors: 0, expansions: 0, extBib: false, cls: '', appendix: false,
+    lineOf, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
+    labels: new Map(), refs: [], cites: [], bib: new Map(), footnotes: [], fnNo: [], fnBase: 0, outline: [], open: [], target: null, float: null, enumDepth: 0, enumPrefix: '', anchors: 0, expansions: 0, extBib: false, cls: '', appendix: false,
+    book: false, depth: 3, mainmatter: true, soft: new Set(), // book：章のあるクラス　depth：番号を付ける深さ　soft：章が 0 の間は章番号を付けないカウンタ
     diag(sev, msg, line) { const k = sev + line + msg; if (!seen.has(k)) { seen.add(k); this.diags.push({sev, msg, line}); } },
     anchor() { return 'a' + ++this.anchors; },
     js() { return /^(lt|bx)?js/.test(this.cls); }, // 和文の標準クラスは付録と二段目の番号の形が違う
-    secNum(level) { const c = this.counters; return [this.appendix ? (level === 1 && this.js() ? '付録' : '') + alpha(c.section, true) : c.section, c.subsection, c.subsubsection].slice(0, level).join('.'); },
+    secNum(level) {
+      if (level < 0) return roman(this.counters.part).toUpperCase();
+      const c = this.counters, top = this.book ? 0 : 1, ns = [c.chapter, c.section, c.subsection, c.subsubsection].slice(top, level + 1);
+      if (this.appendix && ns.length) ns[0] = (level === 1 && !this.book && this.js() ? '付録' : '') + alpha(ns[0], true);
+      return ns.join('.');
+    },
+    // 見出しに出す形。参照の番号（\ref）は飾りのない num のまま
+    headNum(level, num) {
+      if (!num || level > 0) return num;
+      const ja = /^(lt|bx)?js|^(ltj|ltjt|u?[jt])(book|report|article)$|^jlreq$/.test(this.cls);
+      if (level < 0) return ja ? this.word('prepartname', '第') + num + this.word('postpartname', '部') : 'Part ' + num;
+      if (this.appendix) return this.word('appendixname', ja ? '付録' : 'Appendix ') + num;
+      return ja ? this.word('prechaptername', '第') + num + this.word('postchaptername', '章') : this.word('chaptername', 'Chapter') + ' ' + num;
+    },
     reset(parent) { for (const [k, w] of Object.entries(this.within)) if (w === parent) { this.counters[k] = 0; this.reset(k); } },
-    stepSection(level) { const names = ['section', 'subsection', 'subsubsection'], c = this.counters; c[names[level - 1]]++; for (let i = level; i < 3; i++) { c[names[i]] = 0; this.reset(names[i]); } this.reset(names[level - 1]); return this.secNum(level); },
+    stepSection(level) {
+      const c = this.counters; if (level < 0) { c.part++; this.reset('part'); return this.secNum(level); }
+      const names = ['chapter', 'section', 'subsection', 'subsubsection']; c[names[level]]++;
+      for (let i = level + 1; i < 4; i++) { c[names[i]] = 0; this.reset(names[i]); }
+      this.reset(names[level]); if (!level) this.fnBase = this.footnotes.length; // 脚注の番号は章ごと
+      return this.secNum(level);
+    },
     step(name) { this.counters[name] = (this.counters[name] || 0) + 1; this.reset(name); return this.num(name); },
-    num(name, hop = 0) { const w = this.within[name], lv = {section: 1, subsection: 2, subsubsection: 3}[w]; const pre = lv ? this.secNum(lv) + '.' : w && hop < 5 ? this.num(w, hop + 1) + '.' : ''; return pre + (this.counters[name] || 0); },
+    num(name, hop = 0) {
+      const w = this.within[name], lv = {part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3}[w], bare = w === 'chapter' && this.soft.has(name) && !this.counters.chapter;
+      const pre = bare ? '' : lv != null ? this.secNum(lv) + '.' : w && hop < 5 ? this.num(w, hop + 1) + '.' : '';
+      return pre + (this.counters[name] || 0);
+    },
     label(k, num, kind, line, id) { if (this.labels.has(k)) this.diag('error', '\\label{' + k + '} が重複している（最初は ' + this.labels.get(k).line + '行）', line); else this.labels.set(k, {num, kind, line, id}); },
     word(name, dflt) { return this.macros[name]?.body ?? dflt; },
   };
@@ -487,5 +527,5 @@ export function parse(source) {
   if (bd >= 0) for (const [re, pkg, ok] of NEEDS) { const m = re.exec(s); if (m && !ok.some(p => st.packages.has(p))) st.diag('error', '\\usepackage{' + pkg + '} が必要（' + m[0].slice(0, 24) + '）', lineOf(m.index)); }
   const macros = {}; for (const [k, m] of Object.entries(st.macros)) if (m.opt == null) macros['\\' + k] = m.body;
   st.diags.sort((a, b) => a.line - b.line);
-  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
+  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
 }

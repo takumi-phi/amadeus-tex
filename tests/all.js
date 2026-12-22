@@ -1,7 +1,7 @@
 // 試験を並べて実行する: node tests/all.js （merge・tex 以外は Playwright + Chromium が必要）
 // 実際の TeX で組む試験は別：node tests/compile.js
 const {spawn} = require('child_process'), path = require('path');
-const files = ['merge', 'tex', 'smoke', 'editing'];
+const files = ['merge', 'tex', 'smoke', 'editing', 'folders'];
 Promise.all(files.map(f => new Promise(r => {
   const p = spawn(process.execPath, [path.join(__dirname, f + '.js')]); let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
   p.on('close', code => {

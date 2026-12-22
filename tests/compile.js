@@ -4,14 +4,16 @@ const {execFile} = require('child_process'), fs = require('fs'), os = require('o
 const {ok, finish} = require('./helpers');
 const run = (cmd, args, cwd) => new Promise(r => execFile(cmd, args, {cwd, maxBuffer: 1e8, timeout: 170000}, (e, out) => r({ok: !e, out: String(out)})));
 (async () => {
-  const {parse} = await import('../js/tex.js'), {ENGINES, build} = await import('../js/templates.js'), {BLOCKS, SYMBOLS} = await import('../js/palette.js');
+  const {parse} = await import('../js/tex.js'), {ENGINES, TEMPLATES, build} = await import('../js/templates.js'), {BLOCKS, SYMBOLS} = await import('../js/palette.js');
   const num = fs.readFileSync(path.join(__dirname, 'numbering.tex'), 'utf8');
   const fill = s => s.replace(/\{(ex|sec|def|ax|prop|lem|thm|eq|tab|fig):\}/g, (_, k) => '{' + k + ':' + Math.random().toString(36).slice(2) + '}').replace('|', 'x');
-  const all = e => build('blank', e, '部品').replace('\\section{はじめに}\n', () => '\\section{はじめに}\n' + BLOCKS.map(b => fill(b[1]).replace('{x}\n  \\caption', '{example-image}\n  \\caption')).join('\n').replace('\\ruby[g]{x}{}', '\\ruby[g]{x}{y}')
+  const all = e => build('blank', e, '部品').replace('\\section{はじめに}\n', () => '\\section{はじめに}\n' + BLOCKS.filter(b => !b[3]).map(b => fill(b[1]).replace('{x}\n  \\caption', '{example-image}\n  \\caption')).join('\n').replace('\\ruby[g]{x}{}', '\\ruby[g]{x}{y}')
     + '\n' + Object.values(SYMBOLS).flat().map(s => '$' + (Array.isArray(s) ? s[0].replace(/□/g, '2') : s) + '$').join(' '));
   const jobs = [];
-  for (const e of Object.keys(ENGINES)) { for (const k of ['paper', 'abstract', 'logic', 'blank']) jobs.push([k, e, build(k, e, '差異論 & 100%')]); jobs.push(['parts', e, all(e)]); }
+  for (const e of Object.keys(ENGINES)) { for (const k of Object.keys(TEMPLATES)) jobs.push([k, e, build(k, e, '差異論 & 100%')]); jobs.push(['parts', e, all(e)]); }
   jobs.push(['numbering', 'lualatex', num]);
+  const chap = fs.readFileSync(path.join(__dirname, 'chapters.tex'), 'utf8'), as = (o, c) => chap.replace('[a4paper,11pt]{ltjsbook}', () => '[' + o + ']{' + c + '}');
+  jobs.push(['chapters', 'lualatex', chap], ['chapters-jlreq', 'lualatex', as('book', 'jlreq')], ['chapters-jsbook', 'uplatex', as('uplatex,dvipdfmx', 'jsbook')], ['chapters-ltjbook', 'lualatex', as('a4paper', 'ltjbook')]);
   const one = async ([k, e, tex]) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atex-')); fs.writeFileSync(path.join(dir, 'a.tex'), tex);
     let r; for (let i = 0; i < 2; i++) r = await run(e, ['-interaction=nonstopmode', '-halt-on-error', 'a.tex'], dir);

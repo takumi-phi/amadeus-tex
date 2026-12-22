@@ -1,0 +1,39 @@
+% 章のある文書の番号を TeX と突き合わせるための原稿（compile.js がクラスを差し替えて使う）
+\documentclass[a4paper,11pt]{ltjsbook}
+\usepackage{amsmath,amsthm}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{definition}{定義}[chapter]
+\newtheorem{theorem}{定理}[section]
+\begin{document}
+\frontmatter
+\chapter{序}
+\begin{equation}\label{e:0} a \end{equation}
+\mainmatter
+\part{前編}\label{pt:1}
+\chapter{一}\label{c:1}
+\begin{definition}\label{d:1} a \end{definition}
+\section{甲}\label{s:1}
+\begin{theorem}\label{t:1} a \end{theorem}
+\begin{equation}\label{e:1} a \end{equation}
+\subsection{甲の一}\label{ss:1}
+\subsubsection{番号なし}\label{sss:1}
+\section{乙}\label{s:2}
+\begin{theorem}\label{t:2} a \end{theorem}
+\begin{equation}\label{e:2} a \end{equation}
+\begin{figure}[htbp]\caption{図}\label{f:1}\end{figure}
+\part{後編}\label{pt:2}
+\chapter*{間奏}
+\chapter{二}\label{c:2}
+\begin{definition}\label{d:2} a \end{definition}
+\begin{equation}\label{e:3} a \end{equation}
+\begin{table}[htbp]\caption{表}\label{tb:1}\end{table}
+\section{丙}\label{s:3}
+\setcounter{chapter}{4}
+\chapter{五}\label{c:5}
+\section{丁}\label{s:5}
+\appendix
+\chapter{補足}\label{ap:1}
+\section{付録の節}\label{ap:s}
+\begin{equation}\label{ap:e} a \end{equation}
+\begin{definition}\label{ap:d} a \end{definition}
+\end{document}

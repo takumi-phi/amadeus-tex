@@ -1,6 +1,6 @@
-// 挿入部品。| は挿入後のカーソル位置、選択中の文字があればそこに入る
+// 挿入部品。| は挿入後のカーソル位置、選択中の文字があればそこに入る。4つ目が 'book' のものは章のあるクラスでだけ出す
 export const BLOCKS = [
-  ['節', '\\section{|}\n', 1], ['小節', '\\subsection{|}\n', 1], ['段落見出し', '\\paragraph{|}\n', 1],
+  ['章', '\\chapter{|}\n', 1, 'book'], ['節', '\\section{|}\n', 1], ['小節', '\\subsection{|}\n', 1], ['段落見出し', '\\paragraph{|}\n', 1],
   ['定義', '\\begin{definition}[]\\label{def:}\n  |\n\\end{definition}\n', 1], ['公理', '\\begin{axiom}\\label{ax:}\n  |\n\\end{axiom}\n', 1],
   ['命題', '\\begin{proposition}\\label{prop:}\n  |\n\\end{proposition}\n', 1], ['補題', '\\begin{lemma}\\label{lem:}\n  |\n\\end{lemma}\n', 1],
   ['定理', '\\begin{theorem}\\label{thm:}\n  |\n\\end{theorem}\n', 1], ['証明', '\\begin{proof}\n  |\n\\end{proof}\n', 1],

@@ -17,6 +17,12 @@ const {ok, finish} = require('./helpers');
   ok(plain(P('\\verb|50% $x|後').nodes).trim() === '50% $x後', '\\verb の中の % と $');
   ok(splitTop('a & {b & c} & \\begin{x}d & e\\end{x}', 'cell').length === 3, 'セルの区切りは入れ子を見ない');
 
+  // 章のあるクラス
+  const B = (b, cls = 'ltjsbook') => parse('\\documentclass{' + cls + '}\\begin{document}\n' + b + '\n\\end{document}');
+  d = B('\\part{前}\n\\chapter{一}\\label{c}\\footnote{a}\n\\section{甲}\n\\chapter{二}\\footnote{b}\n\\appendix\n\\chapter{補}\\label{a}');
+  ok(d.outline.map(o => o.num).join() === '第I部,第1章,1.1,第2章,付録A' && L(d, 'c') === '1' && L(d, 'a') === 'A', '章・部・付録の見出しと参照 ' + d.outline.map(o => o.num)); ok(d.fnNo.join() === '1,1', '脚注の番号は章ごと');
+  ok(B('\\chapter{A}', 'book').outline[0].num === 'Chapter 1', '欧文クラスの章'); ok(has(P('\\chapter{a}'), /chapter は article では使えない/), '章のないクラスで \\chapter');
+
   // 誤りの行番号
   const line = n => 4 + n - 1; // 本文1行目の行番号（前置きなしのとき）
   ok(has(P('a\n$x'), /\$ が閉じられていない/, line(2)), '閉じていない $');

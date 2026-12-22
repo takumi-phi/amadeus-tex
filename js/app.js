@@ -159,7 +159,7 @@ async function renderDocs() {
     li.append(a, btn('複製', async () => { await store.put('docs', newDoc((d.name || '無題') + ' のコピー', d.source)); await backup.markChanged(); renderDocs(); }), btn('削除', async () => {
       if (!await ask('「' + (d.name || '無題') + '」を削除する？\n保存した版も消える。', {ok: '削除'})) return;
       const vs = (await store.getAll('snapshots')).filter(v => v.docId === d.id), t = now();
-      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); await backup.markChanged(); renderDocs();
+      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); saveFold(d.id, []); await backup.markChanged(); renderDocs();
     }, 'danger'));
     return li;
   }));
@@ -217,7 +217,7 @@ function refresh() {
   cursor(); if (['check', 'outline'].includes(sheet)) renderSheet();
 }
 const cursorLine = () => { let n = 1; const v = src.value, e = src.selectionStart; for (let i = 0; i < e; i++) if (v.charCodeAt(i) === 10) n++; return n; };
-function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; }
+function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; if (sheet === 'outline') markHere(); }
 src.addEventListener('input', () => { changed(); clearTimeout(previewTimer); previewTimer = setTimeout(() => { refresh(); follow(); }, PREVIEW_DELAY); });
 $('docName').addEventListener('input', changed);
 document.addEventListener('selectionchange', () => { if (document.activeElement === src) cursor(); });
@@ -333,15 +333,15 @@ async function renderSheet() {
       : [el('p', '誤りは見つからない。')];
     out.push(el('p', '「誤り」は TeX で組むと止まるか、番号が ?? になるもの。ここで見つからない誤りもあるので、最後は .tex を組んで確かめる。', 'muted small'));
   } else if (name === 'outline') {
-    out = [doc?.outline.length ? group('rowlist', doc.outline.map(o => btn((o.num ? o.num + '　' : '') + (o.text || '（見出しなし）'), () => jump(o.line), 'lv' + o.level))) : el('p', '\\section{…} を書くと目次が出る。', 'muted')];
+    out = outlineView();
   } else if (name === 'insert') {
-    out = [group('grid', BLOCKS.map(([n, s, b]) => btn(n, () => insert(s, !!b))))];
+    out = [group('grid', BLOCKS.filter(b => !b[3] || doc?.book).map(([n, s, b]) => btn(n, () => insert(s, !!b))))];
   } else if (name === 'symbols') {
     const tabs = group('grid', Object.keys(SYMBOLS).map(k => { const b = btn(k, () => { symTab = k; renderSheet(); }); b.setAttribute('aria-pressed', k === symTab); return b; })); tabs.classList.add('seg');
     const g = group('grid sym', SYMBOLS[symTab].map(s => { const [show, put] = Array.isArray(s) ? s : [s, s], b = btn('', () => insert(put)); b.title = put.replace('|', ''); b.setAttribute('aria-label', b.title); try { katex.render(show, b, {strict: false}); } catch { b.textContent = show; } return b; }));
     out = [tabs, el('h3', '数式（$…$ など）の中に入れる'), g];
   } else if (name === 'refs') {
-    const kind = {sec: '節', thm: '定理など', eq: '式', figure: '図', table: '表', item: '項目'};
+    const kind = {part: '部', chap: '章', sec: '節', thm: '定理など', eq: '式', figure: '図', table: '表', item: '項目'};
     const ls = [...(doc?.labels || [])].map(([k, l]) => { const b = btn('', () => insert(l.kind === 'eq' ? '\\eqref{' + k + '}' : '\\ref{' + k + '}')); b.append((kind[l.kind] || '') + ' ' + l.num, el('small', k)); return b; });
     const bs = [...(doc?.bib || [])].map(([k, x]) => { const b = btn('', () => insert('\\cite{' + k + '}')); b.append('[' + x.n + '] ' + bibText(x.id), el('small', k)); return b; });
     out = [el('h3', '番号を参照する'), ls.length ? group('rowlist', ls) : el('p', '\\label{…} を付けた節・定理・式がここに並ぶ。', 'muted small'), el('h3', '文献を引く'), bs.length ? group('rowlist', bs) : el('p', 'まだ文献がない。', 'muted small'), el('h3', '文献を加える'), bibForm()];
@@ -349,8 +349,66 @@ async function renderSheet() {
   else if (name === 'versions') out = await versions(id);
   else if (name === 'export') out = exportPanel();
   if (sheet !== name || ed.rec?.id !== id) return;
-  box.replaceChildren(...out);
+  box.replaceChildren(...out); if (name === 'outline') markHere();
   if (name === 'find') box.querySelector('input').focus();
+}
+// 文書内のフォルダ：部・章・節を入れ子にして折りたたむ。原稿は一つの .tex のままで、開閉の状態だけを端末に覚える
+const FOLD = 'atex.fold';
+const folds = () => { try { return JSON.parse(localStorage.getItem(FOLD)) || {}; } catch { return {}; } };
+let foldId = '', closed = new Set(), outQ = '';
+function saveFold(id, keys) { const f = folds(); if (keys.length) f[id] = keys; else delete f[id]; try { localStorage.setItem(FOLD, JSON.stringify(f)); } catch { /* 覚えられなくても使える */ } }
+function folderTree() {
+  const stack = [], seen = new Map(), rows = (doc?.outline || []).map(o => {
+    while (stack.length && stack.at(-1).o.level >= o.level) stack.pop();
+    const up = stack.at(-1), base = (up ? up.key + '/' : '') + o.level + ':' + o.text, k = (seen.get(base) || 0) + 1; seen.set(base, k);
+    const r = {o, up, key: k > 1 ? base + '#' + k : base, depth: stack.length, kids: 0}; if (up) up.kids++; stack.push(r); return r;
+  });
+  return rows;
+}
+function outlineView() {
+  if (foldId !== ed.rec.id) { foldId = ed.rec.id; closed = new Set(folds()[foldId] || []); outQ = ''; }
+  if (!doc?.outline.length) return [el('p', '\\section{…} を書くと、節ごとのフォルダがここに並ぶ。', 'muted')];
+  const q = el('input'), list = el('div', null, 'folders'), acts = el('div', null, 'actions'), rows = folderTree();
+  q.id = 'outlineQ'; q.type = 'search'; q.placeholder = '見出しと本文から探す'; q.value = outQ; q.setAttribute('aria-label', '見出しと本文から探す');
+  const lines = src.value.toLowerCase().split('\n'); rows.forEach((r, i) => { r.end = rows[i + 1]?.o.line ?? lines.length + 1; }); // 自分の見出しから次の見出しの前まで
+  const set = keys => { closed = new Set(keys); saveFold(foldId, [...closed]); draw(); };
+  const open = r => { for (let p = r.up; p; p = p.up) if (closed.has(p.key)) return false; return true; };
+  function draw(focus = '') {
+    const s = outQ.trim().toLowerCase(); let show, hits = new Map();
+    if (s) {
+      for (const r of rows) {
+        let n = 0, first = 0; const to = Math.max(r.end - 1, r.o.line); // 同じ行に見出しが続くこともある
+        for (let i = r.o.line - 1; i < to; i++) { const k = (lines[i] || '').split(s).length - 1; if (k && !first) first = i + 1; n += k; }
+        if (!n && (r.o.num + ' ' + r.o.text).toLowerCase().includes(s)) { n = 1; first = r.o.line; }
+        if (n) hits.set(r, {n, first});
+      }
+      const keep = new Set(); for (const r of hits.keys()) for (let p = r; p; p = p.up) keep.add(p);
+      show = rows.filter(r => keep.has(r));
+    } else show = rows.filter(open);
+    acts.hidden = !!s || !rows.some(r => r.kids);
+    list.replaceChildren(...show.map(r => {
+      const h = hits.get(r), row = el('div', null, 'fold d' + Math.min(r.depth, 6)), name = r.o.text || '（見出しなし）'; row.dataset.at = r.o.line;
+      if (r.kids && !s) {
+        const c = closed.has(r.key), t = btn(c ? '▸' : '▾', () => { const n = new Set(closed); n.has(r.key) ? n.delete(r.key) : n.add(r.key); closed = n; saveFold(foldId, [...n]); draw(r.key); }, 'tw-btn');
+        t.setAttribute('aria-expanded', !c); t.setAttribute('aria-label', name + ' の中'); t.dataset.key = r.key; row.append(t);
+      }
+      const go = btn((r.o.num ? r.o.num + '　' : '') + name, () => jump(h ? h.first : r.o.line), 'go');
+      if (h) go.append(el('small', h.n + '件')); else if (closed.has(r.key) && r.kids && !s) go.append(el('small', '中に' + r.kids));
+      row.append(go); return row;
+    }));
+    if (!show.length) list.append(el('p', '見つからない。', 'muted small'));
+    if (focus) [...list.querySelectorAll('.tw-btn')].find(b => b.dataset.key === focus)?.focus({preventScroll: true});
+    markHere();
+  }
+  q.oninput = () => { outQ = q.value; draw(); };
+  acts.append(btn('すべて閉じる', () => set(rows.filter(r => r.kids).map(r => r.key))), btn('すべて開く', () => set([])));
+  draw(); return [q, acts, list];
+}
+// いま書いている場所のフォルダに印を付ける。閉じていれば、それを含むフォルダに付く
+function markHere() {
+  const n = cursorLine(); let at = null;
+  for (const r of document.querySelectorAll('#sheetBody .fold')) { r.classList.remove('here'); r.querySelector('.go').removeAttribute('aria-current'); if (+r.dataset.at <= n) at = r; }
+  if (at && !outQ.trim()) { at.classList.add('here'); at.querySelector('.go').setAttribute('aria-current', 'true'); }
 }
 const bibText = id => { let t = ''; (function f(ns) { for (const n of ns || []) { if (n.t === 'bib') for (const i of n.items) if (i.id === id) t = plain(i.c).trim(); if (n.c) f(n.c); } })(doc.nodes); return t.slice(0, 80); };
 

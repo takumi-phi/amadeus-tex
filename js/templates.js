@@ -1,12 +1,12 @@
 // 新規文書のひな形。どれも LuaLaTeX／upLaTeX でそのまま組めることを tests/compile.js で確かめる
 export const ENGINES = {lualatex: 'LuaLaTeX', uplatex: 'upLaTeX + dvipdfmx'};
 
-const preamble = (engine, title, extra = '') => (engine === 'uplatex'
+const preamble = (engine, title, extra = '', book = false) => (engine === 'uplatex'
   ? `% upLaTeX + dvipdfmx で組む
-\\documentclass[uplatex,dvipdfmx,a4paper,11pt]{jsarticle}
+\\documentclass[uplatex,dvipdfmx,a4paper,11pt${book ? ',oneside,openany' : ''}]{${book ? 'jsbook' : 'jsarticle'}}
 `
   : `% LuaLaTeX で組む
-\\documentclass[a4paper,11pt]{ltjsarticle}
+\\documentclass[a4paper,11pt${book ? ',oneside,openany' : ''}]{${book ? 'ltjsbook' : 'ltjsarticle'}}
 `) + `\\usepackage{amsmath,amssymb,amsthm}
 \\usepackage{graphicx}
 \\usepackage{booktabs}
@@ -15,7 +15,7 @@ const preamble = (engine, title, extra = '') => (engine === 'uplatex'
 \\usepackage[hidelinks]{hyperref}
 ${engine === 'uplatex' ? '\\usepackage{pxjahyper}\n' : ''}
 \\theoremstyle{definition}
-\\newtheorem{definition}{定義}[section]
+\\newtheorem{definition}{定義}[${book ? 'chapter' : 'section'}]
 \\newtheorem{axiom}[definition]{公理}
 \\newtheorem{proposition}[definition]{命題}
 \\newtheorem{lemma}[definition]{補題}
@@ -135,6 +135,50 @@ ${BIB}
   \\end{tabular}
 \\end{table}
 
+\\end{document}
+`},
+  book: {name: 'BOOK', desc: '本・学位論文（章ごとに分ける）', body: (e, t) => preamble(e, t, '', true) + `
+\\begin{document}
+\\frontmatter
+\\maketitle
+
+\\chapter{はじめに}
+この本が答える問いと、章の並びを書く。
+
+\\tableofcontents
+
+\\mainmatter
+\\chapter{問題}\\label{chap:problem}
+\\section{背景}
+先行研究の立場をまとめる\\cite{sample}。
+
+\\section{用語}
+\\begin{definition}[用語]\\label{def:term}
+  定義をここに書く。
+\\end{definition}
+
+\\chapter{議論}\\label{chap:argument}
+\\ref{chap:problem}章の定義\\ref{def:term}を使う。
+
+\\section{主張}
+\\begin{proposition}\\label{prop:main}
+  主な主張をここに書く。
+\\end{proposition}
+\\begin{proof}
+  論証をここに書く。
+\\end{proof}
+
+\\section{反論への応答}
+想定される反論と、それへの答えを書く。
+
+\\chapter{結論}
+\\ref{chap:argument}章の結果をまとめる。
+
+\\appendix
+\\chapter{補足}
+本文に入れない資料を置く。
+
+\\backmatter${BIB}
 \\end{document}
 `},
   blank: {name: 'BLANK', desc: 'プリアンブルだけの白紙', body: (e, t) => preamble(e, t) + `

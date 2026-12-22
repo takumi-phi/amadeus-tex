@@ -8,7 +8,8 @@ const BLOCKISH = n => !INLINE.has(n.t);
 
 export function render(doc) {
   const diags = [], $e = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const autoWord = {sec: '', eq: '式', figure: '図', table: '表'};
+  const autoWord = {sec: '', chap: '', part: '', eq: '式', figure: '図', table: '表'};
+  const secLevel = l => Math.max(2, Math.min(l + (doc.book ? 2 : 1), 6)); // 題名を1とした見出しの段
   const refText = k => doc.labels.get(k)?.num ?? '??';
   const go = (e, id) => { if (id) { e.dataset.target = id; e.tabIndex = 0; e.setAttribute('role', 'link'); } return e; };
 
@@ -29,7 +30,7 @@ export function render(doc) {
       case 'math': return math(n, false);
       case 'br': return $e('br');
       case 'unk': return $e('span', 'unk', n.v);
-      case 'fn': return go($e('sup', 'fnref', String(n.n)), 'fn-' + n.n);
+      case 'fn': return go($e('sup', 'fnref', String(n.no)), 'fn-' + n.n);
       case 'ref': {
         const l = doc.labels.get(n.key), t = n.page ? '?' : refText(n.key);
         return go($e('span', 'ref' + (l ? '' : ' bad'), n.paren ? '(' + t + ')' : (n.auto && l ? (l.kind === 'thm' ? '' : autoWord[l.kind] || '') : '') + t), l?.id);
@@ -67,7 +68,7 @@ export function render(doc) {
     let e;
     switch (n.t) {
       case 'dmath': return math(n, true);
-      case 'sec': { e = heading('sec sec' + n.level, Math.min(n.level + 1, 6), n); if (n.num) e.append($e('span', 'no', n.num)); return fill(e, n.c); }
+      case 'sec': { e = heading('sec sec' + n.level, secLevel(n.level), n); if (n.num) e.append($e('span', 'no', n.num)); return fill(e, n.c); }
       case 'title': {
         e = $e('div', 'titleblock'); e.dataset.line = n.line;
         const t = heading('doc-title', 1); fill(t, doc.meta.title || []); e.append(t);
@@ -76,7 +77,7 @@ export function render(doc) {
         else if (doc.meta.date.length) e.append(fill($e('div', 'doc-date'), doc.meta.date));
         return e;
       }
-      case 'toc': { e = $e('div', 'toc'); e.append(heading('sec sec1', 2, {line: n.line})); e.firstChild.textContent = '目次'; for (const o of doc.outline) if (o.num && o.level <= 3) { const r = go($e('div', 'toc' + o.level), o.id); r.append($e('span', 'no', o.num), o.text); e.append(r); } return e; }
+      case 'toc': { e = $e('div', 'toc'); e.append(heading('sec sec' + (doc.book ? 0 : 1), 2, {line: n.line})); e.firstChild.textContent = '目次'; for (const o of doc.outline) if (o.num && o.level <= 3) { const r = go($e('div', 'toc' + o.level), o.id); r.append($e('span', 'no', o.num), o.text); e.append(r); } return e; }
       case 'thm': case 'proof': {
         e = $e('div', n.t); e.dataset.line = n.line; if (n.id) e.dataset.anchor = n.id;
         const h = $e('span', 'thm-head');
@@ -103,7 +104,7 @@ export function render(doc) {
       case 'rule': return $e('hr');
       case 'abstract': e = $e('div', 'abstract'); e.append($e('div', 'abs-head', n.title)); break;
       case 'bib': {
-        e = $e('div', 'bib'); const h = heading('sec sec1', 2, n); h.textContent = n.title; e.append(h);
+        e = $e('div', 'bib'); const h = heading('sec sec' + n.level, 2, n); h.textContent = n.title; e.append(h);
         for (const it of n.items) { const li = $e('div', 'li'), b = $e('div', 'body'); li.dataset.line = it.line; li.dataset.anchor = it.id; blocks(b, it.c); li.append($e('span', 'mark', '[' + it.n + ']'), b); e.append(li); }
         return e;
       }
@@ -116,7 +117,7 @@ export function render(doc) {
   const root = blocks($e('div', 'paper'), doc.nodes);
   if (doc.footnotes.length) {
     const f = $e('div', 'fns');
-    doc.footnotes.forEach((c, i) => { const r = $e('div', 'li'), b = $e('div', 'body'); r.dataset.anchor = 'fn-' + (i + 1); blocks(b, c || []); r.append($e('span', 'mark', String(i + 1)), b); f.append(r); });
+    doc.footnotes.forEach((c, i) => { const r = $e('div', 'li'), b = $e('div', 'body'); r.dataset.anchor = 'fn-' + (i + 1); blocks(b, c || []); r.append($e('span', 'mark', String(doc.fnNo[i])), b); f.append(r); });
     root.append(f);
   }
   return {root, diags};
