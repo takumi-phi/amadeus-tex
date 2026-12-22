@@ -28,7 +28,25 @@ body.editing .alert{display:none}
 .strip{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .strip button{flex:none;min-height:40px;min-width:40px;padding:4px 12px;font-size:14px}
 #cursorInfo{margin-left:auto;padding-left:8px;white-space:nowrap}
-#source{flex:1;min-height:0;resize:none;border:0;border-radius:0;outline:none;background:#050507;padding:14px 16px 40vh;font:16px/1.7 ui-monospace,"SF Mono",Menlo,Consolas,"Hiragino Sans",monospace;tab-size:2;overflow-wrap:anywhere;white-space:pre-wrap}
+/* 原稿欄：下から順に、対応箇所の印（.src-under）、入力欄（文字は透明）、色つきの文字（.src-layer）。書体と余白は必ず同じにする */
+.src{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;background:#050507}
+#source,.src-layer{padding:14px 16px 40vh 40px;font:16px/1.7 ui-monospace,"SF Mono",Menlo,Consolas,"Hiragino Sans",monospace;tab-size:2;overflow-wrap:anywhere;white-space:pre-wrap;letter-spacing:normal;text-align:left;font-variant-ligatures:none}
+#source{position:absolute;inset:0;width:100%;height:100%;min-height:0;resize:none;border:0;border-radius:0;outline:none;background:none;color:var(--fg);-webkit-text-fill-color:transparent;caret-color:#fff}
+#source::selection{background:rgba(120,150,255,.38)}
+.src-layer,.src-under{position:absolute;top:0;left:0;pointer-events:none;color:var(--fg)}
+.src-layer{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+.src-under{width:100%}
+.src-under>div{position:absolute;border-radius:3px}
+.src.plain #source{-webkit-text-fill-color:var(--fg)}.src.plain .tx{visibility:hidden}.src.plain .src-under{display:none}
+.ln{position:relative;min-height:1.7em}
+.fd{position:absolute;left:-40px;top:-4px;width:38px;height:35px;min-height:0;padding:0;border:0;background:none;color:var(--muted);pointer-events:auto;font-size:13px;line-height:35px;border-radius:4px}
+.fd::before{content:"▾"}.fd.closed::before{content:"▸";color:var(--accent-hi)}
+.t-cmd{color:#7fb2e5}.t-head{color:#ff6f87}.t-title{color:#ffd0d8}.t-ref{color:#5cc6b4}.t-key{color:#8ff0dd}.t-math{color:#e6c07b}.t-mcmd{color:#f0a868}.t-com{color:#7d7d88}.t-verb{color:#a9b665}
+/* 環境と波括弧は、始めと終わりが同じ色になる（深さごとに4色） */
+.t-env0,.t-br0{color:#c79bff}.t-env1,.t-br1{color:#6cc7f2}.t-env2,.t-br2{color:#8fd48a}.t-env3,.t-br3{color:#f2b05e}
+.t-fold{color:#ffb3c0;background:var(--soft);border-radius:4px}
+.d-env,.d-br,.d-key{background:rgba(255,214,102,.26);box-shadow:0 0 0 1px rgba(255,214,102,.6)}.d-key{background:rgba(92,198,180,.28);box-shadow:0 0 0 1px rgba(92,198,180,.7)}
+.d-around{box-shadow:inset 0 -2px 0 rgba(255,214,102,.45)}.d-bad{background:rgba(224,51,79,.45)}.d-comp{box-shadow:0 1px 0 0 var(--fg)}
 .ed-preview{overflow:auto;min-width:0;min-height:0;background:#1a1a1f;padding:20px;outline:none}
 .ed-source,.ed-preview{overscroll-behavior:contain}
 @media (min-width:900px){.tabs{display:none}}
@@ -77,6 +95,7 @@ body.editing .alert{display:none}
 .paper p{margin:0;text-indent:1em;text-align:justify}
 .paper p.cont,.paper p.lead-p{text-indent:0}
 .paper [data-line]{cursor:text}
+.paper .now{box-shadow:-10px 0 0 #fdfdfb,-13px 0 0 #d9a534}
 .paper .flash{animation:flash 1.2s ease-out}
 @keyframes flash{from{background:#ffd7de}to{background:transparent}}
 .titleblock{text-align:center;margin-bottom:28px}
@@ -126,6 +145,7 @@ body.editing .alert{display:none}
   body.editing main,[data-screen=edit],.ed-body{height:auto;display:block}
   .bar,.alert,.ed-top,.ed-source,.sheet,.conflict,dialog,.splash{display:none!important}
   .ed-body[data-pane] .ed-preview{display:block!important;overflow:visible;background:none;padding:0}
+  .paper .now{box-shadow:none}
   .paper{box-shadow:none;max-width:none;padding:0;background:none}
   .sec{break-after:avoid}.float,.dmath{break-inside:avoid}
 }

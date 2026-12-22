@@ -7,6 +7,7 @@ import {parse, plain} from './tex.js';
 import {render} from './render.js';
 import {TEMPLATES, build, escapeTex} from './templates.js';
 import {BLOCKS, SYMBOLS} from './palette.js';
+import {createEditor} from './editor.js';
 import {saveFile, safeName, decodeTex, embedded} from './files.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +18,11 @@ const status = (s, warn = false) => { $('status').textContent = s; $('status').c
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = fn; return b; };
 const when = t => new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
-const src = $('source');
+const src = createEditor($('source'), {
+  onFold: keys => { if (ed.rec) saveFold('src:' + ed.rec.id, keys); foldLabel(); },
+  onNotice: s => status(s),
+});
+const foldLabel = () => { const b = $('foldAll'); b.textContent = src.folded ? 'ひらく' : 'たたむ'; b.setAttribute('aria-label', src.folded ? '原稿の章・節をすべて開く' : '原稿の章・節をすべてたたむ'); };
 
 // 確認と入力。試用ページでは confirm・prompt が使えないため、画面の中に出す
 function ask(msg, {ok = 'OK', value = null} = {}) {
@@ -65,7 +70,7 @@ async function openDoc(id) {
   const r = await store.get('docs', id);
   if (!r) return false;
   Object.assign(ed, {rec: r, base: r.updated, edits: 0, saved: 0}); hideConflict();
-  $('docName').value = r.name; src.value = r.source; status(''); refresh();
+  $('docName').value = r.name; src.load(r.source, folds()['src:' + r.id]); status(''); refresh();
   return true;
 }
 function changed() {
@@ -159,7 +164,7 @@ async function renderDocs() {
     li.append(a, btn('複製', async () => { await store.put('docs', newDoc((d.name || '無題') + ' のコピー', d.source)); await backup.markChanged(); renderDocs(); }), btn('削除', async () => {
       if (!await ask('「' + (d.name || '無題') + '」を削除する？\n保存した版も消える。', {ok: '削除'})) return;
       const vs = (await store.getAll('snapshots')).filter(v => v.docId === d.id), t = now();
-      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); saveFold(d.id, []); await backup.markChanged(); renderDocs();
+      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); saveFold(d.id, []); saveFold('src:' + d.id, []); await backup.markChanged(); renderDocs();
     }, 'danger'));
     return li;
   }));
@@ -213,23 +218,20 @@ function refresh() {
   } catch (e) { console.error(e); diags = [{sev: 'warn', line: 1, msg: 'プレビューを作れなかった（原稿は無事）：' + e.message}]; }
   const n = diags.filter(d => d.sev === 'error').length;
   $('checkBtn').textContent = 'CHECK' + (n ? ' ' + n : ''); $('checkBtn').classList.toggle('has-error', n > 0);
+  foldLabel(); $('foldAll').hidden = !src.foldable;
   $('checkBtn').setAttribute('aria-label', '点検：誤り' + n + '件');
   cursor(); if (['check', 'outline'].includes(sheet)) renderSheet();
 }
 const cursorLine = () => { let n = 1; const v = src.value, e = src.selectionStart; for (let i = 0; i < e; i++) if (v.charCodeAt(i) === 10) n++; return n; };
-function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; if (sheet === 'outline') markHere(); }
+function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; if (sheet === 'outline') markHere(); markNow(); }
 src.addEventListener('input', () => { changed(); clearTimeout(previewTimer); previewTimer = setTimeout(() => { refresh(); follow(); }, PREVIEW_DELAY); });
 $('docName').addEventListener('input', changed);
-document.addEventListener('selectionchange', () => { if (document.activeElement === src) cursor(); });
+document.addEventListener('selectionchange', () => { if (src.focused) cursor(); });
 
-// 元に戻す履歴に残る形で書き換える
-function replace(a, b, text, selA = a + text.length, selB = selA) {
-  src.focus({preventScroll: true}); src.setSelectionRange(a, b);
-  let done = false; try { done = document.execCommand(text ? 'insertText' : 'delete', false, text); } catch { /* 下で書く */ }
-  if (!done && (text || a !== b)) { src.setRangeText(text, a, b, 'end'); src.dispatchEvent(new Event('input', {bubbles: true})); }
-  src.setSelectionRange(selA, selB); cursor();
-}
+// 元に戻す履歴に残る形で書き換える（位置は全文でのもの）
+function replace(a, b, text, selA = a + text.length, selB = selA) { src.focus({preventScroll: true}); src.edit(a, b, text, selA, selB); cursor(); }
 function insert(snippet, block = false) {
+  src.commit(); // 変換中の文字を確定してから入れる
   const a = src.selectionStart, b = src.selectionEnd, v = src.value, sel = v.slice(a, b);
   let pre = block && a > 0 && v[a - 1] !== '\n' ? '\n' : '', text = snippet;
   if (!block && /\\[a-zA-Z]+$/.test(text) && /[a-zA-Z]/.test(v[b] || '')) text += ' '; // \to の直後に文字が続くと別の命令になる
@@ -240,7 +242,7 @@ function insert(snippet, block = false) {
   const c = a + pre.length + at + sel.length;
   replace(a, b, text, c);
 }
-// n 行目へ。折り返しがあるので、同じ組みの写しで高さを測る
+// n 行目へ。たたんだ中なら開く
 function gotoLine(n, select = true) {
   const v = src.value; let p = 0; for (let i = 1; i < n; i++) { const q = v.indexOf('\n', p); if (q < 0) break; p = q + 1; }
   const e = v.indexOf('\n', p), end = e < 0 ? v.length : e;
@@ -250,21 +252,20 @@ function gotoLine(n, select = true) {
 function gotoRange(a, b, focus = true) {
   if (focus) src.focus({preventScroll: true});
   src.setSelectionRange(a, b);
-  const m = el('div'), cs = getComputedStyle(src);
-  for (const k of ['font', 'lineHeight', 'paddingLeft', 'paddingRight', 'tabSize', 'overflowWrap', 'letterSpacing']) m.style[k] = cs[k];
-  Object.assign(m.style, {position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', width: src.clientWidth + 'px', boxSizing: 'border-box', top: '0', left: '0'});
-  m.textContent = src.value.slice(0, a) + '\u200b'; $('edBody').append(m);
-  src.scrollTop = Math.max(0, m.offsetHeight - src.clientHeight * (focus ? 0.3 : 0.12)); m.remove(); cursor();
+  src.scrollTop = Math.max(0, src.topOf(a) + 27 - src.clientHeight * (focus ? 0.3 : 0.12)); cursor();
 }
 // 書いている行に対応する紙面が見えていなければ、そこまで送る
+const blockAt = n => { let best = null; for (const e of $('previewBox').querySelectorAll('[data-line]')) if (+e.dataset.line <= n && (!best || +e.dataset.line >= +best.dataset.line)) best = e; return best; };
 function follow(force = false) {
   if (!wide.matches && !force) return;
-  const box = $('previewBox'), n = cursorLine(); let best = null;
-  for (const e of box.querySelectorAll('[data-line]')) if (+e.dataset.line <= n && (!best || +e.dataset.line >= +best.dataset.line)) best = e;
+  const box = $('previewBox'), best = blockAt(cursorLine());
   if (!best) return;
   const r = best.getBoundingClientRect(), b = box.getBoundingClientRect();
   if (r.bottom < b.top + 20 || r.top > b.bottom - 60) box.scrollTop += r.top - b.top - box.clientHeight * 0.3;
 }
+// 書いている行に当たる紙面に印を付ける
+let nowRaf = 0;
+function markNow() { nowRaf ||= requestAnimationFrame(() => { nowRaf = 0; const e = blockAt(cursorLine()), o = $('previewBox').querySelector('.now'); if (o === e) return; o?.classList.remove('now'); e?.classList.add('now'); }); }
 $('previewBox').addEventListener('click', e => {
   if (String(getSelection())) return; // 文字を選んでいるときは動かさない
   const t = e.target.closest('[data-target]');
@@ -280,8 +281,9 @@ $('previewBox').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ta
 src.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229) return; // 変換中の Enter は触らない
   const mod = e.metaKey || e.ctrlKey, a = src.selectionStart, v = src.value;
+  if (mod && e.altKey && e.code === 'BracketLeft') { e.preventDefault(); src.foldHere(); cursor(); return; } // いまいる節をたたむ・開く
   if (mod && !e.altKey) {
-    const k = e.key.toLowerCase(), f = {b: () => insert('\\textbf{|}'), i: () => insert('\\emph{|}'), m: () => insert('$|$'), f: () => openSheet('find')}[k];
+    const k = e.key.toLowerCase(), f = {z: () => (e.shiftKey ? src.redo() : src.undo()), y: () => src.redo(), b: () => insert('\\textbf{|}'), i: () => insert('\\emph{|}'), m: () => insert('$|$'), f: () => openSheet('find')}[k];
     if (f) { e.preventDefault(); f(); }
     return;
   }
@@ -300,9 +302,10 @@ src.addEventListener('keydown', e => {
 });
 addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && ed.rec) { e.preventDefault(); save(); } });
 // 挿入ボタンを押しても原稿の選択とキーボードを保つ
-$('edBody').addEventListener('mousedown', e => { if (document.activeElement === src && e.target.closest('.strip button, .sheet.low button')) e.preventDefault(); });
-$('undo').onclick = () => { src.focus({preventScroll: true}); document.execCommand('undo'); };
-$('redo').onclick = () => { src.focus({preventScroll: true}); document.execCommand('redo'); };
+$('edBody').addEventListener('mousedown', e => { if (src.focused && e.target.closest('.strip button, .sheet.low button')) e.preventDefault(); });
+$('foldAll').onclick = () => { src.folded ? src.openAll() : src.foldAll(); cursor(); };
+$('undo').onclick = () => { src.focus({preventScroll: true}); src.undo(); };
+$('redo').onclick = () => { src.focus({preventScroll: true}); src.redo(); };
 
 function pane(p) { $('edBody').dataset.pane = p; for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.pane === p); if (p === 'preview') { if (previewTimer) refresh(); follow(true); } }
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => pane(b.dataset.pane);
@@ -454,7 +457,7 @@ async function versions(id) {
 function exportPanel() {
   const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/.test(src.value.slice(0, 600)), file = safeName(ed.rec.name) + '.tex';
   const save1 = btn('.tex を書き出す', async () => { const ok = await saveFile(src.value, file, 'application/x-tex;charset=utf-8'); status(ok ? file + ' を書き出した' : '書き出せなかった。コピーを使う', !ok); }, 'primary');
-  const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(src.value); status('コピーした'); } catch { src.select(); status('コピーできないため全選択した', true); } });
+  const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(src.value); status('コピーした'); } catch { src.focus(); src.setSelectionRange(0, src.value.length); status('コピーできないため全選択した', true); } });
   const out = [group('actions', [save1, copy])];
   if (n) out.push(el('p', 'まだ誤りが' + n + '件ある。CHECK で確かめてから組むとよい。'));
   out.push(el('h3', 'PDF にする'), el('p', up ? 'uplatex を2回通してから dvipdfmx に渡す。2回目で番号と目次が決まる。' : 'lualatex を2回通す。2回目で番号と目次が決まる。', 'small'),

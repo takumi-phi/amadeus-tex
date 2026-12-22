@@ -89,11 +89,11 @@
     <div class="ed-body" id="edBody" data-pane="source">
       <div class="ed-source">
         <div class="strip">
-          <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button>
+          <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button><button id="foldAll">たたむ</button>
           <button data-sheet="insert">挿入</button><button data-sheet="symbols">記号</button><button data-sheet="refs">参照</button><button data-sheet="find">検索</button>
           <span class="muted small" id="cursorInfo"></span>
         </div>
-        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="LaTeX の原稿"></textarea>
+        <div class="src"><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="LaTeX の原稿"></textarea></div>
       </div>
       <div class="ed-preview" id="previewBox" tabindex="0" aria-label="プレビュー"></div>
       <aside class="sheet" id="sheet" hidden>
