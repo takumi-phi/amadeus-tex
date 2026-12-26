@@ -190,4 +190,4 @@ body.editing .alert{display:none}
 :root[data-tone=light] :is(.t-env0,.t-br0){color:#6d3fb0}:root[data-tone=light] :is(.t-env1,.t-br1){color:#0f6690}:root[data-tone=light] :is(.t-env2,.t-br2){color:#2f6f2a}:root[data-tone=light] :is(.t-env3,.t-br3){color:#8a5200}
 :root[data-tone=light] .t-fold{color:#8f1230}
 /* 編集中は画面いっぱいに原稿を出すので、明るさの切り替えは DOCUMENTS と BACKUP に出す */
-body.editing .tone{display:none}
+body.editing .tone:not(.up){display:none}

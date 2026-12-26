@@ -495,6 +495,7 @@ function fit() {
   if (document.body.classList.contains('editing')) scrollTo(0, 0);
 }
 self.visualViewport?.addEventListener('resize', fit); addEventListener('resize', fit);
+new ResizeObserver(fit).observe(document.querySelector('.bar')); // 上のメニューの中身が変わったときも測り直す
 wide.addEventListener('change', () => { if (previewTimer) refresh(); });
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
