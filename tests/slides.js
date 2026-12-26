@@ -1,7 +1,7 @@
 // スライドの試験：ひな形の表示・配色・枚数・たたむ・挿入・入りきらない印
 const {serve, launch, ok, finish, watch, freshPage} = require('./helpers');
 (async () => {
-  const {server, url} = await serve(), b = await launch(), errs = []; const p = await freshPage(b, {viewport: {width: 1180, height: 820}}); watch(p, url, errs);
+  const {server, url} = await serve(), b = await launch(), errs = []; const p = await freshPage(b, {viewport: {width: 1180, height: 820}, colorScheme: 'dark'}); watch(p, url, errs);
   await p.goto(url + '#new'); await p.waitForSelector('html[data-ready]'); await p.fill('#newTitle', '差異論'); await p.click('[data-kind=slides]'); await p.waitForSelector('.slide');
   const css = (s, k) => p.locator(s).first().evaluate((e, k) => getComputedStyle(e)[k], k), full = () => p.evaluate(() => source.editor.value), t0 = await full();
   ok(await p.locator('.slide').count() === 10 && (await p.textContent('#checkBtn')) === 'CHECK', 'ひな形は10枚、誤りなし'); ok(!await p.locator('.slide.over').count(), 'どれも1枚に入る');

@@ -1,6 +1,6 @@
 /* Amadeus TeX 固有の画面。配色・部品は Amadeus の style.css をそのまま使う */
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:7px;text-decoration:none;color:var(--fg)}
-.btn.primary{background:var(--accent);border-color:var(--accent);font-weight:700;letter-spacing:.15em}
+.btn.primary{color:var(--on-accent,var(--fg));background:var(--accent);border-color:var(--accent);font-weight:700;letter-spacing:.15em}
 .search{margin-top:14px}
 .list li{display:flex;align-items:center;gap:8px}
 .list li>a{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -29,9 +29,9 @@ body.editing .alert{display:none}
 .strip button{flex:none;min-height:40px;min-width:40px;padding:4px 12px;font-size:14px}
 #cursorInfo{margin-left:auto;padding-left:8px;white-space:nowrap}
 /* 原稿欄：下から順に、対応箇所の印（.src-under）、入力欄（文字は透明）、色つきの文字（.src-layer）。書体と余白は必ず同じにする */
-.src{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;background:#050507}
+.src{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;background:var(--sink,#050507)}
 #source,.src-layer{padding:14px 16px 40vh 40px;font:16px/1.7 ui-monospace,"SF Mono",Menlo,Consolas,"Hiragino Sans",monospace;tab-size:2;overflow-wrap:anywhere;white-space:pre-wrap;letter-spacing:normal;text-align:left;font-variant-ligatures:none}
-#source{position:absolute;inset:0;width:100%;height:100%;min-height:0;resize:none;border:0;border-radius:0;outline:none;background:none;color:var(--fg);-webkit-text-fill-color:transparent;caret-color:#fff}
+#source{position:absolute;inset:0;width:100%;height:100%;min-height:0;resize:none;border:0;border-radius:0;outline:none;background:none;color:var(--fg);-webkit-text-fill-color:transparent;caret-color:var(--fg)}
 #source::selection{background:rgba(120,150,255,.38)}
 .src-layer,.src-under{position:absolute;top:0;left:0;pointer-events:none;color:var(--fg)}
 .src-layer{box-sizing:border-box;-webkit-user-select:none;user-select:none}
@@ -47,7 +47,7 @@ body.editing .alert{display:none}
 .t-fold{color:#ffb3c0;background:var(--soft);border-radius:4px}
 .d-env,.d-br,.d-key{background:rgba(255,214,102,.26);box-shadow:0 0 0 1px rgba(255,214,102,.6)}.d-key{background:rgba(92,198,180,.28);box-shadow:0 0 0 1px rgba(92,198,180,.7)}
 .d-around{box-shadow:inset 0 -2px 0 rgba(255,214,102,.45)}.d-bad{background:rgba(224,51,79,.45)}.d-comp{box-shadow:0 1px 0 0 var(--fg)}
-.ed-preview{overflow:auto;min-width:0;min-height:0;background:#1a1a1f;padding:20px;outline:none}
+.ed-preview{overflow:auto;min-width:0;min-height:0;background:var(--desk,#1a1a1f);padding:20px;outline:none}
 .ed-source,.ed-preview{overscroll-behavior:contain}
 @media (min-width:900px){.tabs{display:none}}
 @media (max-width:899px){
@@ -75,7 +75,7 @@ body.editing .alert{display:none}
 .rowlist small{color:var(--muted);display:block}
 .rowlist .error{border-color:var(--accent)}
 .sev{display:inline-block;font-size:12px;border-radius:4px;padding:0 6px;margin-right:6px;background:var(--line)}
-.error .sev{background:var(--accent)}.warn .sev{background:#6b5417}
+.error .sev{color:var(--on-accent,var(--fg));background:var(--accent)}.warn .sev{color:var(--on-accent,var(--fg));background:#6b5417}
 .folders{margin-top:6px}
 .fold{display:grid;grid-template-columns:44px minmax(0,1fr);border-top:1px solid var(--line);padding-left:calc(var(--d,0)*18px)}
 .fold.d1{--d:1}.fold.d2{--d:2}.fold.d3{--d:3}.fold.d4{--d:4}.fold.d5{--d:5}.fold.d6{--d:6}
@@ -91,7 +91,7 @@ body.editing .alert{display:none}
 .sheet .actions{margin-top:4px}
 
 /* 紙面：組み上がりに近い白い紙。画面の明暗設定には従わない */
-.paper{color-scheme:light;background:#fdfdfb;color:#17171a;max-width:720px;margin:0 auto;padding:56px 60px;min-height:100%;font:16px/1.85 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;overflow-wrap:anywhere;box-shadow:0 1px 24px rgba(0,0,0,.5)}
+.paper{color-scheme:light;background:#fdfdfb;color:#17171a;max-width:720px;margin:0 auto;padding:56px 60px;min-height:100%;font:16px/1.85 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;overflow-wrap:anywhere;box-shadow:0 1px 24px var(--shade,rgba(0,0,0,.5))}
 .paper p{margin:0;text-indent:1em;text-align:justify}
 .paper p.cont,.paper p.lead-p{text-indent:0}
 .paper [data-line]{cursor:text}
@@ -182,3 +182,12 @@ body.editing .alert{display:none}
   .slide{break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}.deck-sec,.slide.over::after{display:none}
   .sec{break-after:avoid}.float,.dmath{break-inside:avoid}
 }
+
+/* 明るい表示：原稿欄の色分け。白地で読める濃さにする（紙面はどちらでも白のまま） */
+:root[data-tone=light]{--desk:#e4e0da;--shade:rgba(0,0,0,.14)}
+:root[data-tone=light] :is(.t-cmd){color:#1f5f9e}:root[data-tone=light] .t-head{color:#a80f2a}:root[data-tone=light] .t-title{color:#7a1f33}:root[data-tone=light] .t-ref{color:#1c6f61}
+:root[data-tone=light] .t-key{color:#0f6b5a}:root[data-tone=light] .t-math{color:#7a5600}:root[data-tone=light] .t-mcmd{color:#96490a}:root[data-tone=light] .t-com{color:#6b6870}:root[data-tone=light] .t-verb{color:#566312}
+:root[data-tone=light] :is(.t-env0,.t-br0){color:#6d3fb0}:root[data-tone=light] :is(.t-env1,.t-br1){color:#0f6690}:root[data-tone=light] :is(.t-env2,.t-br2){color:#2f6f2a}:root[data-tone=light] :is(.t-env3,.t-br3){color:#8a5200}
+:root[data-tone=light] .t-fold{color:#8f1230}
+/* 編集中は画面いっぱいに原稿を出すので、明るさの切り替えは DOCUMENTS と BACKUP に出す */
+body.editing .tone{display:none}
