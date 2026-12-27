@@ -12,6 +12,7 @@ dialog p{margin:0 0 10px;white-space:pre-line}
 /* 編集画面：上の帯を除いた高さをすべて使う。--vh は iPad のキーボードを除いた高さ（app.js） */
 body.editing{overflow:hidden}
 body.editing .bar{padding-top:calc(4px + env(safe-area-inset-top));padding-bottom:4px}
+@media(max-width:1099px){body.editing .bar{padding-top:calc(30px + env(safe-area-inset-top))}body.editing .bar .nixclock{top:calc(2px + env(safe-area-inset-top))}}
 body.editing main{max-width:none;margin:0;padding:0;height:calc(var(--vh,100dvh) - var(--bar,41px))}
 body.editing .alert{display:none}
 [data-screen=edit]{height:100%;display:flex;flex-direction:column;min-width:0}
