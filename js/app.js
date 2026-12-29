@@ -4,7 +4,7 @@ import katex from '../vendor/katex/katex.js';
 import {newDoc, newSnapshot, uid, now} from './schema.js';
 import {VERSION, SPLASH, BRANCH, PREVIEW_DELAY} from './config.js';
 import {parse, plain} from './tex.js';
-import {render} from './render.js';
+import {render, slideWidth} from './render.js';
 import {TEMPLATES, build, escapeTex} from './templates.js';
 import {BLOCKS, SYMBOLS} from './palette.js';
 import {createEditor} from './editor.js';
@@ -70,12 +70,12 @@ async function openDoc(id) {
   const r = await store.get('docs', id);
   if (!r) return false;
   Object.assign(ed, {rec: r, base: r.updated, edits: 0, saved: 0}); hideConflict();
-  $('docName').value = r.name; src.load(r.source, folds()['src:' + r.id]); status(''); refresh();
+  $('docName').value = r.name; document.title = r.name || '無題'; src.load(r.source, folds()['src:' + r.id]); status(''); refresh();
   return true;
 }
 function changed() {
   if (!ed.rec) return;
-  ed.rec.source = src.value; ed.rec.name = $('docName').value;
+  ed.rec.source = src.value; ed.rec.name = $('docName').value; document.title = ed.rec.name || '無題';
   ed.edits++; clearTimeout(ed.timer);
   if (ed.conflict && ed.conflict !== 'error') return; // 競合中は自動保存しない。保存失敗なら入力のたびに再試行する
   status('未保存…'); ed.timer = setTimeout(save, 600);
@@ -105,7 +105,7 @@ async function flush() {
   if (ed.rec && dirty() && (!ed.conflict || ed.conflict === 'error')) await save();
   return !ed.rec || !dirty();
 }
-function closeDoc() { clearTimeout(ed.timer); clearTimeout(previewTimer); ed.timer = 0; ed.saved = ed.edits; hideConflict(); ed.rec = null; closeSheet(); }
+function closeDoc() { clearTimeout(ed.timer); clearTimeout(previewTimer); ed.timer = 0; ed.saved = ed.edits; hideConflict(); ed.rec = null; closeSheet(); document.title = 'Amadeus TeX'; }
 $('conflictRetry').onclick = async () => { await save(); if (!dirty()) { hideConflict(); resumeMove(); } };
 $('conflictLeave').onclick = async () => { if (await ask('この画面の保存していない入力を破棄して移動する？', {ok: '破棄して移動'})) { closeDoc(); resumeMove(); } };
 $('conflictCopy').onclick = async () => {
@@ -456,16 +456,33 @@ async function versions(id) {
   return [add, rows.length ? group('', rows) : el('p', 'まだ版がない。提出や大きな書き換えの前に残しておく。', 'muted small')];
 }
 
+// PDF：いまの紙面を、原稿の用紙とスライドの判型に合わせてブラウザの印刷から保存する。原稿は端末の外に出ない。
+// ファイル名には document.title（編集中は文書名）が使われる
+let pageRule = null;
+function setPage() {
+  const sheet = [...document.styleSheets].find(s => s.href?.endsWith('css/tex.css')); if (!sheet || !doc) return;
+  if (pageRule !== null) { sheet.deleteRule(pageRule); pageRule = null; }
+  const plainPage = /^[^%\n]*\\pagestyle\s*\{empty\}/m.test(src.value), w = doc.deck && slideWidth(doc.deck.ar);
+  const rule = w ? '@page{size:' + w + 'mm ' + Math.round(w / doc.deck.ar * 100) / 100 + 'mm;margin:0}' : '@page{size:' + doc.page.size + ';margin:25mm' + (plainPage ? '' : ';@bottom-center{content:counter(page);font:10pt serif}') + '}';
+  pageRule = sheet.insertRule(rule, sheet.cssRules.length);
+}
+async function exportPDF() {
+  closeSheet(); if (previewTimer) refresh(); if (!wide.matches) pane('preview'); // 隠れた紙面は数式の字形をまだ読み込んでいない
+  await Promise.race([document.fonts.ready, wait(3000)]); await new Promise(r => requestAnimationFrame(() => r())); setPage(); print();
+}
+addEventListener('beforeprint', () => { if (ed.rec) setPage(); }); // ブラウザのメニューから印刷したときも同じ形にする
 function exportPanel() {
   const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/i.test(src.value.slice(0, 600)), file = safeName(ed.rec.name) + '.tex';
   const save1 = btn('.tex を書き出す', async () => { const ok = await saveFile(src.value, file, 'application/x-tex;charset=utf-8'); status(ok ? file + ' を書き出した' : '書き出せなかった。コピーを使う', !ok); }, 'primary');
   const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(src.value); status('コピーした'); } catch { src.focus(); src.setSelectionRange(0, src.value.length); status('コピーできないため全選択した', true); } });
-  const out = [group('actions', [save1, copy])];
-  if (n) out.push(el('p', 'まだ誤りが' + n + '件ある。CHECK で確かめてから組むとよい。'));
-  out.push(el('h3', 'PDF にする'), el('p', up ? 'uplatex を2回通してから dvipdfmx に渡す。2回目で番号と目次が決まる。' : 'lualatex を2回通す。2回目で番号と目次が決まる。', 'small'),
+  const out = [group('actions', [save1, copy])], boxes = $('previewBox').querySelectorAll('.ph').length;
+  if (n) out.push(el('p', 'まだ誤りが' + n + '件ある。CHECK で確かめてから書き出すとよい。'));
+  if (!embedded()) out.push(el('h3', 'PDF を書き出す'), btn(doc?.deck ? 'スライドの PDF を書き出す' : 'PDF を書き出す', exportPDF, 'primary'),
+    el('p', '開いた画面で「PDF に保存」を選ぶ。iPad・iPhone では共有ボタンから「ファイルに保存」。原稿は端末の外に出ない。', 'small'),
+    el('p', '右の紙面をそのまま PDF にする。改ページ・行送り・書体は TeX と違い、脚注は' + (doc?.deck ? '各スライドの下に出る。段階表示は全部出した1枚になる。' : '最後にまとまる。') + (boxes ? '画像・TikZ など' + boxes + '件は枠だけになる。' : ''), 'muted small'));
+  out.push(el('h3', '提出用に TeX で組む'), el('p', up ? 'uplatex を2回通してから dvipdfmx に渡す。2回目で番号と目次が決まる。' : 'lualatex を2回通す。2回目で番号と目次が決まる。', 'small'),
     el('pre', up ? 'uplatex ' + file + '\nuplatex ' + file + '\ndvipdfmx ' + file.replace(/tex$/, 'dvi') : 'lualatex ' + file + '\nlualatex ' + file, 'small'),
     el('p', 'Overleaf や Cloud LaTeX に .tex を入れても組める。Overleaf では Compiler を ' + (up ? 'LaTeX にし、latexmkrc で uplatex を指定する。' : 'LuaLaTeX にする。'), 'muted small'));
-  if (!embedded()) out.push(el('h3', '確認用に印刷する'), btn('プレビューを印刷・PDF 保存', () => { closeSheet(); if (previewTimer) refresh(); print(); }), el('p', '紙面はプレビューのもので、改ページや行送りは TeX と違う。', 'muted small'));
   return out;
 }
 

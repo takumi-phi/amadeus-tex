@@ -181,7 +181,7 @@ class Parser {
       if (name in FONT_DECLS) { eat(); flush(); const rest = this.run(stop, openLine); out.push({t: FONT_DECLS[name], c: rest, line}); return out; }
       if (name in CHARS) { if (star) this.i--; eat(); if (this.s.startsWith('{}', this.i)) this.i += 2; put(CHARS[name]); continue; }
       if (name.length === 1 && ACCENTS[name]) { put(this.accent(name)); continue; }
-      if (name in SKIP) { eat(); this.opt(); for (let k = 0; k < SKIP[name]; k++) { this.opt(); this.arg(name); } if (name === 'input' || name === 'include') this.diag('info', '\\' + name + ' の中身はプレビューに出ない', line); if (name === 'par') push({t: 'par'}); continue; }
+      if (name in SKIP) { eat(); this.opt(); for (let k = 0; k < SKIP[name]; k++) { this.opt(); this.arg(name); } if (name === 'input' || name === 'include') this.diag('info', '\\' + name + ' の中身はプレビューに出ない', line); if (name === 'par') push({t: 'par'}); else if (/^(newpage|clearpage|cleardoublepage|pagebreak)$/.test(name) && !this.st.deck) push({t: 'pb'}); continue; }
       if (this.st.deck && name in BEAMER_SKIP) { this.over(); for (let k = 0; k < BEAMER_SKIP[name]; k++) { this.opt(); if (k && !this.peek('{')) break; this.arg(name); } eat(); continue; }
       const h = (this.st.deck && this.beamer(name, line)) || this.command(name, star, line);
       if (h === undefined) {
@@ -412,6 +412,7 @@ class Parser {
       case 'documentclass': {
         const o = this.opt(); st.cls = this.strArg(name);
         st.book = /(book|report)$/.test(st.cls) || (st.cls === 'jlreq' && !!o && /(^|,)\s*(book|report)\s*(,|$)/.test(this.str(o)));
+        { const os = o ? this.str(o) : '', p = /(?:^|,)\s*(a4|a5|b5|letter)paper/.exec(os)?.[1] || 'a4'; st.page = {size: p === 'b5' && st.js() ? 'JIS-B5' : p === 'letter' ? 'letter' : p.toUpperCase(), pt: +/(?:^|,)\s*(\d+)pt/.exec(os)?.[1] || 10}; }
         if (st.cls === 'beamer') {
           const os = o ? this.str(o) : ''; st.deck = {ar: {169: 16 / 9, 1610: 16 / 10, 149: 14 / 9, 141: 1.41, 54: 5 / 4, 32: 3 / 2}[/aspectratio=(\d+)/.exec(os)?.[1]] || 4 / 3, pt: +/(?:^|,)\s*(\d+)pt/.exec(os)?.[1] || 11};
           for (const p of ['amsmath', 'amssymb', 'amsthm', 'graphicx', 'hyperref', 'xcolor']) st.packages.add(p);
@@ -529,6 +530,7 @@ export function parse(source) {
   const st = {
     lineOf, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
     labels: new Map(), refs: [], cites: [], bib: new Map(), footnotes: [], fnNo: [], fnBase: 0, outline: [], open: [], target: null, float: null, enumDepth: 0, enumPrefix: '', anchors: 0, expansions: 0, extBib: false, cls: '', appendix: false,
+    page: {size: 'A4', pt: 10}, // PDF にするときの用紙と字の大きさ
     deck: null, frame: null, frames: 0, colors: Object.create(null), scheme: Object.create(null), // スライド（beamer）
     book: false, depth: 3, mainmatter: true, soft: new Set(), // book：章のあるクラス　depth：番号を付ける深さ　soft：章が 0 の間は章番号を付けないカウンタ
     diag(sev, msg, line) { const k = sev + line + msg; if (!seen.has(k)) { seen.add(k); this.diags.push({sev, msg, line}); } },
@@ -587,5 +589,5 @@ export function parse(source) {
   if (bd >= 0) for (const [re, pkg, ok] of NEEDS) { const m = re.exec(sv); if (m && !ok.some(p => st.packages.has(p))) st.diag('error', '\\usepackage{' + pkg + '} が必要（' + m[0].slice(0, 24) + '）', lineOf(m.index)); }
   const macros = {}; for (const [k, m] of Object.entries(st.macros)) if (m.opt == null) macros['\\' + k] = m.body;
   st.diags.sort((a, b) => a.line - b.line);
-  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, deck: st.deck, scheme: st.scheme, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
+  return {meta: st.meta, nodes, outline: st.outline, labels: st.labels, bib: st.bib, footnotes: st.footnotes, fnNo: st.fnNo, macros, theorems: st.theorems, packages: st.packages, cls: st.cls, book: st.book, deck: st.deck, page: st.page, scheme: st.scheme, diags: st.diags, chars: countChars(nodes) + st.footnotes.reduce((k, f) => k + countChars(f), 0)};
 }

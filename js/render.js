@@ -59,6 +59,7 @@ export function render(doc) {
     if (lead && (!ns.length || BLOCKISH(ns.find(n => n.t !== 'par' && !(n.t === 'text' && !n.v.trim())) || {t: 'x'}))) open();
     for (const n of ns) {
       if (n.t === 'par') { p = null; broke = true; continue; }
+      if (n.t === 'pb') { p = null; broke = true; if (box.lastElementChild && !box.lastElementChild.matches('.pb')) box.append($e('div', 'pb')); continue; } // 改ページ（PDF と印刷で効く）
       if (BLOCKISH(n)) { p = null; box.append(block(n)); broke = false; continue; }
       if (!p && n.t === 'text' && !n.v.trim()) continue;
       open(n.line).append(inline(!p.childNodes.length && n.t === 'text' ? {...n, v: n.v.replace(/^ +/, '')} : n));
@@ -133,9 +134,9 @@ export function render(doc) {
     blocks(b, n.c); if (n.to > n.from) b.append(notes(n.from, n.to)); s.append(b, $e('span', 'slide-n', String(n.n))); return s;
   }
 
-  const root = $e('div', 'paper' + (doc.deck ? ' deck' : ''));
+  const root = $e('div', 'paper' + (doc.deck ? ' deck' : doc.book ? ' book' : '')); root.style.setProperty('--pt', doc.page.pt);
   if (doc.deck) {
-    const {ar, pt} = doc.deck, set = (k, v) => root.style.setProperty(k, v), c = doc.scheme, mm = {[4 / 3]: 128, [16 / 9]: 160, [16 / 10]: 160, [14 / 9]: 140, [5 / 4]: 125, [3 / 2]: 135, 1.41: 148.5}[ar] || 128;
+    const {ar, pt} = doc.deck, set = (k, v) => root.style.setProperty(k, v), c = doc.scheme, mm = slideWidth(ar); set('--mm', mm + 'mm');
     set('--ar', ar); set('--fs', pt * 0.3515 / mm * 100 + 'cqw');
     for (const [k, v] of Object.entries({'--s-fg': 'normal text/fg', '--s-bg': 'normal text/bg', '--s-st': 'structure/fg', '--s-al': 'alerted text/fg', '--s-tfg': 'frametitle/fg', '--s-tbg': 'frametitle/bg', '--s-bt': 'block title/fg', '--s-btb': 'block title/bg', '--s-bb': 'block body/bg', '--s-at': 'block title alerted/fg', '--s-atb': 'block title alerted/bg', '--s-ab': 'block body alerted/bg', '--s-et': 'block title example/fg', '--s-etb': 'block title example/bg', '--s-eb': 'block body example/bg'})) if (c[v]) set(k, c[v]);
   }
@@ -143,6 +144,9 @@ export function render(doc) {
   if (doc.footnotes.length && !doc.deck) root.append(notes(0, doc.footnotes.length));
   return {root, diags};
 }
+
+// スライドの紙の幅（mm）。beamer の aspectratio ごとの値
+export const slideWidth = ar => ({[4 / 3]: 128, [16 / 9]: 160, [16 / 10]: 160, [14 / 9]: 140, [5 / 4]: 125, [3 / 2]: 135, 1.41: 148.5}[ar] || 128);
 
 function explain(m) {
   m = m.replace(/^KaTeX parse error: /, '');

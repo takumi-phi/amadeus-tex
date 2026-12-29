@@ -100,13 +100,13 @@ body.editing .alert{display:none}
 .paper .flash{animation:flash 1.2s ease-out}
 @keyframes flash{from{background:#ffd7de}to{background:transparent}}
 .titleblock{text-align:center;margin-bottom:28px}
-.doc-title{font-size:25px;line-height:1.45;margin-bottom:12px}
-.doc-author{font-size:17px}.doc-date{font-size:15px}
+.doc-title{font-size:1.5625em;line-height:1.45;margin-bottom:12px}
+.doc-author{font-size:1.0625em}.doc-date{font-size:0.9375em}
 .sec{font-family:"Hiragino Sans","Yu Gothic","Noto Sans JP","Noto Sans CJK JP",sans-serif;font-weight:600;line-height:1.5}
 .sec .no{margin-right:1em}
-.sec-1{font-size:25px;margin:48px 0 20px;text-align:center}.sec0{font-size:24px;margin:44px 0 18px}.sec1{font-size:20px;margin:30px 0 10px}.sec2{font-size:17px;margin:22px 0 6px}.sec3{font-size:16px;margin:16px 0 4px}
-.sec4,.sec5{font-size:16px;margin:14px 0 0}
-.abstract{margin:0 32px 24px;font-size:14.5px}.abs-head{text-align:center;font-family:"Hiragino Sans",sans-serif;font-weight:600}
+.sec-1{font-size:1.5625em;margin:48px 0 20px;text-align:center}.sec0{font-size:1.5em;margin:44px 0 18px}.sec1{font-size:1.25em;margin:30px 0 10px}.sec2{font-size:1.0625em;margin:22px 0 6px}.sec3{font-size:1em;margin:16px 0 4px}
+.sec4,.sec5{font-size:1em;margin:14px 0 0}
+.abstract{margin:0 32px 24px;font-size:0.9062em}.abs-head{text-align:center;font-family:"Hiragino Sans",sans-serif;font-weight:600}
 .thm,.proof{margin:14px 0}
 .thm-head{font-family:"Hiragino Sans","Yu Gothic",sans-serif;font-weight:600;margin-right:1em}
 .proof .thm-head{font-weight:400}.thm-note{font-weight:400}
@@ -123,15 +123,15 @@ body.editing .alert{display:none}
 .li>.body>p:first-child{text-indent:0}
 .quote{margin:12px 2em}
 .center,.float{text-align:center}.center p,.float p{text-indent:0;text-align:center}.flushright p{text-align:right}
-.float{margin:20px 0}.caption{font-size:14.5px;margin:6px 0}.cap-no{margin-right:1em}
+.float{margin:20px 0}.caption{font-size:0.9062em;margin:6px 0}.cap-no{margin-right:1em}
 .tw{overflow-x:auto;margin:8px 0}.paper table{border-collapse:collapse;margin:0 auto}.paper td{padding:3px 12px;text-align:left}
 .paper td.center{text-align:center}.paper td.right{text-align:right}.paper tr.top td{border-top:1px solid #17171a}.paper tr.bot td{border-bottom:1px solid #17171a}
-.ph{border:1px dashed #9a9aa3;color:#5b5b64;padding:22px 12px;text-align:center;font-size:14px;margin:8px 0}
+.ph{border:1px dashed #9a9aa3;color:#5b5b64;padding:22px 12px;text-align:center;font-size:0.875em;margin:8px 0}
 .unknown-env{border-left:3px solid #d9a534;padding-left:12px}
-.paper pre{font:14px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:10px 0}.paper code{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
+.paper pre{font:.875em/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:10px 0}.paper code{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
 .sc{font-variant:small-caps}.sf{font-family:sans-serif}.kenten{text-emphasis:filled dot;-webkit-text-emphasis:filled dot}
 .toc>div:not(.sec){cursor:pointer}.toc .no{display:inline-block;min-width:2.4em}.toc-1,.toc0{font-weight:600;margin-top:.4em}.toc-1 .no,.toc0 .no{margin-right:1em}.toc2{padding-left:2em}.toc3{padding-left:4em}
-.fns{border-top:1px solid #9a9aa3;margin-top:36px;padding-top:8px;font-size:13.5px}
+.fns{border-top:1px solid #9a9aa3;margin-top:36px;padding-top:8px;font-size:0.8438em}
 .empty-paper{color:#5b5b64;text-align:center;padding:40px 0}
 
 /* スライド（beamer）。色は原稿の \setbeamercolor から取る。指定がなければ beamer の既定色 */
@@ -171,17 +171,22 @@ body.editing .alert{display:none}
 .dmath .katex-display>.katex>.katex-html:has(>.katex-tag){min-width:max-content;padding:0 3.4em}
 @media (max-width:640px){.dmath .katex-display>.katex>.katex-html:has(>.katex-tag){padding-left:0}}
 
+/* PDF と印刷。用紙の大きさとページ番号は js/app.js が @page で足す */
 @media print{
-  @page{size:A4;margin:22mm 20mm}
-  html,body{background:#fff}
+  @page{size:A4;margin:25mm}
+  html,body{background:#fff!important}
   body.editing{overflow:visible}
   body.editing main,[data-screen=edit],.ed-body{height:auto;display:block}
   .bar,.alert,.ed-top,.ed-source,.sheet,.conflict,dialog,.splash{display:none!important}
   .ed-body[data-pane] .ed-preview{display:block!important;overflow:visible;background:none;padding:0}
-  .paper .now{box-shadow:none}
-  .paper{box-shadow:none;max-width:none;padding:0;background:none}
-  .slide{break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}.deck-sec,.slide.over::after{display:none}
-  .sec{break-after:avoid}.float,.dmath{break-inside:avoid}
+  .paper .now,.deck .slide.now{box-shadow:none}.paper .flash{animation:none;outline:0}
+  .paper{box-shadow:none;max-width:none;min-height:0;padding:0;background:none;font-size:calc(var(--pt,10)*1pt);line-height:1.7;orphans:2;widows:2}
+  .paper:not(.deck) .ref,.paper:not(.deck) .fnref{color:inherit}
+  .pb{break-after:page}.book .sec0,.book .sec-1,.book .bib{break-before:page}.book .titleblock,.titlepage{break-after:page}
+  .sec,.thm-head{break-after:avoid}.float,.dmath,.paper tr{break-inside:avoid}.dmath,.tw{overflow:visible}
+  .deck{width:var(--mm);max-width:none;margin:0}
+  .slide{width:var(--mm);margin:0;border:0;outline:1mm solid var(--s-bg,#fff);box-sizing:border-box;break-inside:avoid;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}.slide:last-child{break-after:auto}
+  .deck-sec,.slide.over::after{display:none}
 }
 
 /* 明るい表示：原稿欄の色分け。白地で読める濃さにする（紙面はどちらでも白のまま） */
