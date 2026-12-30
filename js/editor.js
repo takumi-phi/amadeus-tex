@@ -188,7 +188,9 @@ export function createEditor(ta, {onFold = () => {}, onNotice = () => {}} = {}) 
     ta, get value() { return text; }, get focused() { return document.activeElement === ta; }, get composing() { return composing; },
     get selectionStart() { return toFull(ta.selectionStart); }, get selectionEnd() { const e = ta.selectionEnd; return Math.max(toFull(ta.selectionStart), toFull(e)); },
     get scrollTop() { return ta.scrollTop; }, set scrollTop(y) { ta.scrollTop = y; scroll(); }, get clientHeight() { return ta.clientHeight; },
-    load(s, keys = []) { text = lf(s); composing = false; comp = null; group = 0; undo = []; redo = []; const k = new Set(keys); folds = marks().filter(m => k.has(m.key)).map(m => ({a: m.a, b: m.b})); selBefore = [0, 0]; sync(0); settle(); },
+    // 別のファイルへ移るときに、戻す履歴とカーソルを預けておく。中身が変わっていたら使わない
+    state() { return {text, undo, redo, sel: [api.selectionStart, api.selectionEnd], top: ta.scrollTop}; },
+    load(s, keys = [], old = null) { text = lf(s); if (old?.text !== text) old = null; composing = false; comp = null; group = 0; undo = old?.undo || []; redo = old?.redo || []; const k = new Set(keys); folds = marks().filter(m => k.has(m.key)).map(m => ({a: m.a, b: m.b})); selBefore = [0, 0]; sync(0); settle(); if (old) { api.setSelectionRange(...old.sel); ta.scrollTop = old.top; scroll(); } },
     setSelectionRange(a, b = a) { if (reveal(a, b)) { sync(a, b); settle(); } else ta.setSelectionRange(toShown(a), toShown(b)); lastCaret = ta.selectionStart; later(); },
     focus: o => ta.focus(o), blur: () => ta.blur(), addEventListener: (...a) => ta.addEventListener(...a),
     edit, commit, undo: () => step(undo, redo, true), redo: () => step(redo, undo, false),

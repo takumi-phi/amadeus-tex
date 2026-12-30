@@ -92,6 +92,7 @@
     <div class="ed-body" id="edBody" data-pane="source">
       <div class="ed-source">
         <div class="strip">
+          <select id="fileSel" aria-label="開いているファイル" hidden></select>
           <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button><button id="foldAll">たたむ</button>
           <button data-sheet="insert">挿入</button><button data-sheet="symbols">記号</button><button data-sheet="refs">参照</button><button data-sheet="find">検索</button>
           <span class="muted small" id="cursorInfo"></span>
@@ -102,6 +103,7 @@
       <aside class="sheet" id="sheet" hidden>
         <div class="sheet-head"><b id="sheetTitle"></b><button id="sheetClose" aria-label="閉じる">✕</button></div>
         <div id="sheetBody"></div>
+        <input type="file" id="partFile" accept=".tex,.txt,.ltx,text/plain,application/x-tex" multiple hidden>
       </aside>
     </div>
   </section>

@@ -170,7 +170,7 @@ class Parser {
       if (name === 'end') {
         const env = this.strArg('end');
         if (env === stop) { flush(); this.closed = true; return out; }
-        if (this.st.open.some(o => o.env === env)) { this.diag('error', '\\begin{' + stop + '}（' + openLine + '行）が \\end{' + env + '} の前に閉じられていない', line); this.i = at; flush(); return out; }
+        if (this.st.open.some(o => o.env === env)) { this.diag('error', '\\begin{' + stop + '}（' + this.st.where(openLine) + '）が \\end{' + env + '} の前に閉じられていない', line); this.i = at; flush(); return out; }
         this.diag('error', '対応する \\begin がない \\end{' + env + '}', line); continue;
       }
       if (name === 'begin') { const n = this.env(line); flush(); for (const x of n) { x.line ||= line; out.push(x); } continue; }
@@ -181,7 +181,7 @@ class Parser {
       if (name in FONT_DECLS) { eat(); flush(); const rest = this.run(stop, openLine); out.push({t: FONT_DECLS[name], c: rest, line}); return out; }
       if (name in CHARS) { if (star) this.i--; eat(); if (this.s.startsWith('{}', this.i)) this.i += 2; put(CHARS[name]); continue; }
       if (name.length === 1 && ACCENTS[name]) { put(this.accent(name)); continue; }
-      if (name in SKIP) { eat(); this.opt(); for (let k = 0; k < SKIP[name]; k++) { this.opt(); this.arg(name); } if (name === 'input' || name === 'include') this.diag('info', '\\' + name + ' の中身はプレビューに出ない', line); if (name === 'par') push({t: 'par'}); else if (/^(newpage|clearpage|cleardoublepage|pagebreak)$/.test(name) && !this.st.deck) push({t: 'pb'}); continue; }
+      if (name in SKIP) { eat(); this.opt(); for (let k = 0; k < SKIP[name]; k++) { this.opt(); this.arg(name); } if (name === 'input' || name === 'include') this.diag('info', '\\' + name + ' のファイルがない（OUTLINE の下で加えると紙面に出る）', line); if (name === 'par') push({t: 'par'}); else if (/^(newpage|clearpage|cleardoublepage|pagebreak)$/.test(name) && !this.st.deck) push({t: 'pb'}); continue; }
       if (this.st.deck && name in BEAMER_SKIP) { this.over(); for (let k = 0; k < BEAMER_SKIP[name]; k++) { this.opt(); if (k && !this.peek('{')) break; this.arg(name); } eat(); continue; }
       const h = (this.st.deck && this.beamer(name, line)) || this.command(name, star, line);
       if (h === undefined) {
@@ -342,7 +342,7 @@ class Parser {
     const re = /\\(begin|end)\{([^}]*)\}|\\(bibitem|item)(?![a-zA-Z])|\\[^]/g; re.lastIndex = j;
     for (let m; (m = re.exec(this.s)) && m.index < this.end;) {
       if (m[1] === 'begin') { d++; if (/^(verbatim|lstlisting)/.test(m[2])) { const e = this.s.indexOf('\\end{' + m[2] + '}', m.index); if (e > 0) re.lastIndex = e; } }
-      else if (m[1] === 'end') { if (d === 0) { if (cur) cur.b = m.index; end = m.index; if (m[2] !== full) this.diag('error', '\\begin{' + full + '}（' + line + '行）が \\end{' + m[2] + '} の前に閉じられていない', this.line(m.index)); else end += close.length; break; } d--; }
+      else if (m[1] === 'end') { if (d === 0) { if (cur) cur.b = m.index; end = m.index; if (m[2] !== full) this.diag('error', '\\begin{' + full + '}（' + this.st.where(line) + '）が \\end{' + m[2] + '} の前に閉じられていない', this.line(m.index)); else end += close.length; break; } d--; }
       else if (m[3] === cmd && d === 0) { if (cur) cur.b = m.index; else if (this.str([this.i, m.index]).trim()) this.diag('error', '最初の \\' + cmd + ' より前に文がある', line); if (this.st.deck) { const o = /\s*<[^<>\n]*>/y; o.lastIndex = re.lastIndex; if (o.test(this.s)) re.lastIndex = o.lastIndex; } cur = {a: re.lastIndex, b: this.end, line: this.line(m.index)}; items.push(cur); }
     }
     if (end < 0) { this.diag('error', '\\begin{' + full + '} が閉じられていない（' + close + ' がない）', line); end = this.end; }
@@ -523,12 +523,13 @@ export function countChars(nodes) {
   return k;
 }
 
-export function parse(source) {
+// where：行番号の見せ方（複数のファイルをつないだ原稿では、元のファイル名と行にする）
+export function parse(source, {where = n => n + '行'} = {}) {
   const starts = [0]; for (let i = 0; i < source.length; i++) if (source[i] === '\n') starts.push(i + 1);
   const lineOf = p => { let a = 0, b = starts.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (starts[m] <= p) a = m; else b = m - 1; } return a + 1; };
   const seen = new Set();
   const st = {
-    lineOf, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
+    lineOf, where, diags: [], meta: {}, macros: Object.create(null), theorems: Object.create(null), packages: new Set(), counters: {part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0}, within: {},
     labels: new Map(), refs: [], cites: [], bib: new Map(), footnotes: [], fnNo: [], fnBase: 0, outline: [], open: [], target: null, float: null, enumDepth: 0, enumPrefix: '', anchors: 0, expansions: 0, extBib: false, cls: '', appendix: false,
     page: {size: 'A4', pt: 10}, // PDF にするときの用紙と字の大きさ
     deck: null, frame: null, frames: 0, colors: Object.create(null), scheme: Object.create(null), // スライド（beamer）
@@ -564,7 +565,7 @@ export function parse(source) {
       const pre = bare ? '' : lv != null ? this.secNum(lv) + '.' : w && hop < 5 ? this.num(w, hop + 1) + '.' : '';
       return pre + (this.counters[name] || 0);
     },
-    label(k, num, kind, line, id) { if (this.labels.has(k)) this.diag('error', '\\label{' + k + '} が重複している（最初は ' + this.labels.get(k).line + '行）', line); else this.labels.set(k, {num, kind, line, id}); },
+    label(k, num, kind, line, id) { if (this.labels.has(k)) this.diag('error', '\\label{' + k + '} が重複している（最初は ' + this.where(this.labels.get(k).line) + '）', line); else this.labels.set(k, {num, kind, line, id}); },
     word(name, dflt) { return this.macros[name]?.body ?? dflt; },
   };
   const s = maskComments(source), bd = s.indexOf('\\begin{document}');
