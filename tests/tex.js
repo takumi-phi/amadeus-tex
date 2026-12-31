@@ -1,7 +1,7 @@
 // 構文解析の単体試験（ブラウザ不要）
 const {ok, finish} = require('./helpers');
 (async () => {
-  const {parse, plain, maskComments, splitTop} = await import('../js/tex.js');
+  const {parse, plain, maskComments, maskVerbatim, verbSpan, splitTop} = await import('../js/tex.js');
   const {TEMPLATES, ENGINES, build} = await import('../js/templates.js');
   const wrap = (b, pre = '') => '\\documentclass{article}\n\\usepackage{amsmath,amssymb,amsthm,enumitem,booktabs,graphicx,hyperref}\n' + pre + '\\begin{document}\n' + b + '\n\\end{document}\n';
   const P = (b, pre) => parse(wrap(b, pre)), errs = d => d.diags.filter(x => x.sev === 'error'), L = (d, k) => d.labels.get(k)?.num;
@@ -15,7 +15,14 @@ const {ok, finish} = require('./helpers');
   ok(plain(P("caf\\'e \\\"uber \\c{c}a na\\\"{\\i}ve \\ss{}").nodes).trim() === 'café über ça naïve ß', 'アクセント');
   ok(maskComments('a\\%b%c\nd').length === 'a\\%b%c\nd'.length, 'コメントを除いても位置が変わらない');
   ok(plain(P('\\verb|50% $x|後').nodes).trim() === '50% $x後', '\\verb の中の % と $');
+  const literal = '\\verb*|\\href{x}{y}%$|\\begin{verbatim}\n\\href{x}{y}%$\n\\end{verbatim}\n\\href{real}{link}', masked = maskVerbatim(literal);
+  ok(masked.length === literal.length && masked.split('\n').length === literal.split('\n').length, '逐語部分を伏せても長さと行数は変わらない');
+  ok(masked.includes('\\verb*|') && masked.includes('\\end{verbatim}') && masked.endsWith('\\href{real}{link}') && !masked.includes('\\href{x}{y}'), '逐語部分だけを伏せて命令として数えない');
+  const unterminated = '\\begin{verbatim}\n\\href{x}{y}';
+  ok(!maskVerbatim(unterminated).includes('\\href') && verbSpan('\\verb|open\n\\href{x}{y}', 0) === null, '閉じていない逐語部分は末尾まで扱い、次行の命令を隠さない');
   ok(splitTop('a & {b & c} & \\begin{x}d & e\\end{x}', 'cell').length === 3, 'セルの区切りは入れ子を見ない');
+  ok(splitTop('&a&&', 'cell').join('|') === '|a||' && splitTop('a\\&b&c', 'cell').join('|') === 'a\\&b|c', '空セルとエスケープされた区切りを保つ');
+  ok(splitTop('a\\\\[2pt]b\\begin{x}c\\\\d\\end{x}\\\\* [1pt]e', 'row').join('|') === 'a|b\\begin{x}c\\\\d\\end{x}|e', '行区切りは間隔指定を読み飛ばし、入れ子環境内では分けない');
 
   // 章のあるクラス
   const B = (b, cls = 'ltjsbook') => parse('\\documentclass{' + cls + '}\\begin{document}\n' + b + '\n\\end{document}');
