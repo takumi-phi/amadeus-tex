@@ -86,6 +86,12 @@ body.editing .alert{display:none}
 .fold .go small{color:var(--muted);margin-left:8px;white-space:nowrap}
 .fold.d0 .go{font-weight:600}
 .fold.here .go{color:var(--accent-hi);box-shadow:inset 3px 0 0 var(--accent)}
+.filerow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,40px);gap:2px;border-top:1px solid var(--line)}
+.filerow button{border:0;background:none;min-height:44px;padding:4px 6px;border-radius:4px}.filerow button:disabled{opacity:.3}
+.filerow .go{text-align:left;padding:6px 8px 6px calc(8px + var(--d,0)*18px);overflow-wrap:anywhere;line-height:1.5}.filerow .go:only-child{grid-column:1/-1}
+.filerow small{color:var(--muted);margin-left:8px;white-space:nowrap}.filerow.here .go{color:var(--accent-hi);box-shadow:inset 3px 0 0 var(--accent)}
+.filerow .make{grid-column:2/-1}.fileacts{padding:0 0 8px 8px}.sheet .fileacts{margin-top:0}
+.strip select{flex:none;width:auto;max-width:200px;min-height:40px;padding:4px 8px;font-size:16px}
 .ver{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
 .ver button{padding:4px 10px;font-size:13px}
 .sheet input,.sheet select{margin-bottom:8px}

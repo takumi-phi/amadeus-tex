@@ -1,14 +1,15 @@
 import * as store from './store.js';
 import * as backup from './backup.js';
 import katex from '../vendor/katex/katex.js';
-import {newDoc, newSnapshot, uid, now} from './schema.js';
+import {newDoc, newSnapshot, newParts, uid, now} from './schema.js';
 import {VERSION, SPLASH, BRANCH, PREVIEW_DELAY} from './config.js';
 import {parse, plain} from './tex.js';
 import {render, slideWidth} from './render.js';
 import {TEMPLATES, build, escapeTex} from './templates.js';
 import {BLOCKS, SYMBOLS} from './palette.js';
 import {createEditor} from './editor.js';
-import {saveFile, safeName, decodeTex, embedded} from './files.js';
+import {assemble, refs, place, unlink, relink, swap, bodyOf, partName, matchName, groupFiles, lf} from './project.js';
+import {saveFile, makeZip, safeName, decodeTex, embedded} from './files.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -19,7 +20,7 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = fn; return b; };
 const when = t => new Date(t).toLocaleString('ja-JP', {year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
 const src = createEditor($('source'), {
-  onFold: keys => { if (ed.rec) saveFold('src:' + ed.rec.id, keys); foldLabel(); },
+  onFold: keys => { if (ed.rec) saveFold(foldKey(), keys); foldLabel(); },
   onNotice: s => status(s),
 });
 const foldLabel = () => { const b = $('foldAll'); b.textContent = src.folded ? 'ひらく' : 'たたむ'; b.setAttribute('aria-label', src.folded ? '原稿の章・節をすべて開く' : '原稿の章・節をすべてたたむ'); };
@@ -31,7 +32,7 @@ function ask(msg, {ok = 'OK', value = null} = {}) {
   return new Promise(r => {
     const end = v => { d.onclose = null; if (d.open) d.close(); r(v); };
     $('askOk').onclick = () => end(value === null ? true : i.value.trim());
-    $('askNo').onclick = () => end(null); d.onclose = () => end(null);
+    $('askNo').onclick = () => end(null); d.onclose = () => { if (!d.open) end(null); }; // 前の確認の close が、続けて開いた後に届くことがある
     i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('askOk').click(); } };
     d.showModal(); if (value !== null) i.select(); else $('askOk').focus();
   });
@@ -57,7 +58,8 @@ const MSG = {
 };
 let pendingMove = '';
 const resumeMove = () => { const to = pendingMove; pendingMove = ''; if (to && to !== location.hash) location.hash = to; };
-const ed = {rec: null, base: '', edits: 0, saved: 0, saving: null, timer: 0, conflict: null};
+const ed = {rec: null, base: '', edits: 0, saved: 0, saving: null, timer: 0, conflict: null, cur: ''}; // cur：開いているファイル（'' は親、ほかは子の id）
+const foldKey = () => 'src:' + ed.rec.id + (ed.cur ? ':' + ed.cur : '');
 const dirty = () => ed.edits !== ed.saved;
 function hideConflict() { ed.conflict = null; $('conflict').hidden = true; $('conflictLeave').hidden = true; }
 function showConflict(reason, held = false) {
@@ -69,13 +71,15 @@ function showConflict(reason, held = false) {
 async function openDoc(id) {
   const r = await store.get('docs', id);
   if (!r) return false;
-  Object.assign(ed, {rec: r, base: r.updated, edits: 0, saved: 0}); hideConflict();
-  $('docName').value = r.name; document.title = r.name || '無題'; src.load(r.source, folds()['src:' + r.id]); status(''); refresh();
+  r.source = lf(r.source); r.parts = (r.parts || []).map(p => ({...p, source: lf(p.source)}));
+  if (ed.rec?.id !== id || !r.parts.some(p => p.id === ed.cur)) ed.cur = ''; // 開き直しなら、いたファイルに戻る
+  Object.assign(ed, {rec: r, base: r.updated, edits: 0, saved: 0}); hist.clear(); hideConflict();
+  $('docName').value = r.name; document.title = r.name || '無題'; src.load(textOf(ed.cur), folds()[foldKey()]); fileMenu(); status(''); refresh();
   return true;
 }
 function changed() {
   if (!ed.rec) return;
-  ed.rec.source = src.value; ed.rec.name = $('docName').value; document.title = ed.rec.name || '無題';
+  setText(ed.cur, src.value); ed.rec.name = $('docName').value; document.title = ed.rec.name || '無題';
   ed.edits++; clearTimeout(ed.timer);
   if (ed.conflict && ed.conflict !== 'error') return; // 競合中は自動保存しない。保存失敗なら入力のたびに再試行する
   status('未保存…'); ed.timer = setTimeout(save, 600);
@@ -105,7 +109,7 @@ async function flush() {
   if (ed.rec && dirty() && (!ed.conflict || ed.conflict === 'error')) await save();
   return !ed.rec || !dirty();
 }
-function closeDoc() { clearTimeout(ed.timer); clearTimeout(previewTimer); ed.timer = 0; ed.saved = ed.edits; hideConflict(); ed.rec = null; closeSheet(); document.title = 'Amadeus TeX'; }
+function closeDoc() { clearTimeout(ed.timer); clearTimeout(previewTimer); ed.timer = 0; ed.saved = ed.edits; hideConflict(); ed.rec = null; ed.cur = ''; hist.clear(); closeSheet(); document.title = 'Amadeus TeX'; }
 $('conflictRetry').onclick = async () => { await save(); if (!dirty()) { hideConflict(); resumeMove(); } };
 $('conflictLeave').onclick = async () => { if (await ask('この画面の保存していない入力を破棄して移動する？', {ok: '破棄して移動'})) { closeDoc(); resumeMove(); } };
 $('conflictCopy').onclick = async () => {
@@ -154,17 +158,17 @@ async function renderAlert() {
 // ---- 文書一覧 -----------------------------------------------------------
 async function renderDocs() {
   const all = (await store.getAll('docs')).sort((a, b) => b.updated.localeCompare(a.updated)), q = $('docSearch').value.trim().toLowerCase();
-  const hit = q ? all.filter(d => (d.name + '\n' + d.source).toLowerCase().includes(q)) : all;
+  const hit = q ? all.filter(d => [d.name, ...texts(d)].join('\n').toLowerCase().includes(q)) : all;
   $('docSearchBox').hidden = !all.length;
   $('docEmpty').hidden = hit.length > 0;
   $('docEmpty').textContent = all.length ? '一致する文書がない。' : 'まだ文書がない。NEW でひな形を選ぶか、手元の .tex を読み込む。';
   $('docList').replaceChildren(...hit.map(d => {
     const li = el('li'), a = el('a', d.name || '無題'); a.href = '#doc-' + d.id;
-    a.append(el('small', when(d.updated) + ' · ' + d.source.split('\n').length + '行'));
-    li.append(a, btn('複製', async () => { await store.put('docs', newDoc((d.name || '無題') + ' のコピー', d.source)); await backup.markChanged(); renderDocs(); }), btn('削除', async () => {
+    a.append(el('small', when(d.updated) + ' · ' + lineCount(d)));
+    li.append(a, btn('複製', async () => { await store.put('docs', newDoc((d.name || '無題') + ' のコピー', d.source, d.parts)); await backup.markChanged(); renderDocs(); }), btn('削除', async () => {
       if (!await ask('「' + (d.name || '無題') + '」を削除する？\n保存した版も消える。', {ok: '削除'})) return;
       const vs = (await store.getAll('snapshots')).filter(v => v.docId === d.id), t = now();
-      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); saveFold(d.id, []); saveFold('src:' + d.id, []); await backup.markChanged(); renderDocs();
+      await store.removeMany('snapshots', Object.fromEntries(vs.map(v => [v.id, t]))); await store.remove('docs', d.id); for (const k of Object.keys(folds())) if (k === d.id || k.startsWith('src:' + d.id)) saveFold(k, []); await backup.markChanged(); renderDocs();
     }, 'danger'));
     return li;
   }));
@@ -172,10 +176,9 @@ async function renderDocs() {
 $('docSearch').oninput = renderDocs;
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').onchange = async e => {
-  let last = null; const bad = [];
-  for (const f of e.target.files) {
-    try { const {text} = decodeTex(await f.arrayBuffer()); const d = newDoc(f.name.replace(/\.[^.]+$/, ''), text); await store.put('docs', d); last = d; } catch { bad.push(f.name); }
-  }
+  let last = null; const bad = [], files = [];
+  for (const f of e.target.files) try { files.push({name: f.name, text: decodeTex(await f.arrayBuffer()).text}); } catch { bad.push(f.name); }
+  for (const g of groupFiles(files)) try { const d = newDoc(g.name.replace(/\.[^.]+$/, ''), g.text, g.parts); await store.put('docs', d); if (!last || g.parts.length) last = d; } catch { bad.push(g.name); } // 親と子をまとめて選ぶと一つの文書になる
   e.target.value = ''; if (last) await backup.markChanged();
   await renderDocs(); status(bad.length ? '読み込めない：' + bad.join('、') : '読み込んだ', bad.length > 0);
   if (last && !bad.length) location.hash = '#doc-' + last.id;
@@ -204,15 +207,17 @@ $('branches').addEventListener('keydown', e => {
 });
 
 // ---- 編集 ---------------------------------------------------------------
-let doc = null, diags = [], previewTimer = 0, sheet = '';
+let doc = null, diags = [], previewTimer = 0, sheet = '', asm = assemble(''); // asm：子をつないだ原稿。紙面・目次・点検の行番号はこの上のもの
+const where = n => { const x = asm.from(n); return (ed.rec?.parts.length ? fileName(x.f) + ' ' : '') + x.line + '行'; };
 function refresh() {
   clearTimeout(previewTimer); previewTimer = 0;
   if (!ed.rec) return;
   const box = $('previewBox'), y = box.scrollTop;
   try {
-    doc = parse(src.value);
-    const r = render(doc);
-    diags = [...doc.diags, ...r.diags].sort((a, b) => a.line - b.line);
+    asm = assemble(ed.rec.source, ed.rec.parts); doc = parse(asm.text, {where});
+    const r = render(doc), own = asm.errs.map(e => ({sev: 'error', line: asm.to(e.f, e.line) || 1, msg: e.msg}));
+    for (const p of ed.rec.parts) if (bodyOf(p.source) !== null) own.push({sev: 'error', line: asm.to(p.id, 1) || 1, msg: p.name + '.tex に \\begin{document} がある。子のファイルには本文だけを書く'});
+    diags = [...own, ...doc.diags, ...r.diags].sort((a, b) => a.line - b.line);
     if (!r.root.childNodes.length) r.root.append(el('div', '本文を書くと、ここに紙面が出る', 'empty-paper'));
     box.replaceChildren(r.root); box.scrollTop = y; fitSlides();
   } catch (e) { console.error(e); diags = [{sev: 'warn', line: 1, msg: 'プレビューを作れなかった（原稿は無事）：' + e.message}]; }
@@ -225,6 +230,7 @@ function refresh() {
 // 1枚に入りきらない見込みのスライドに印を付ける（字の大きさは紙に対する比なので、画面の幅によらない）
 function fitSlides() { for (const s of $('previewBox').querySelectorAll('.slide')) if (s.clientHeight) s.classList.toggle('over', s.firstChild.scrollHeight > s.firstChild.clientHeight + 2); }
 const cursorLine = () => { let n = 1; const v = src.value, e = src.selectionStart; for (let i = 0; i < e; i++) if (v.charCodeAt(i) === 10) n++; return n; };
+const asmLine = () => asm.to(ed.cur, cursorLine()); // カーソルの、つないだ原稿での行。組み込まれていないファイルなら 0
 function cursor() { $('cursorInfo').textContent = cursorLine() + '行 · 本文' + (doc?.chars ?? 0).toLocaleString() + '字'; if (sheet === 'outline') markHere(); markNow(); }
 src.addEventListener('input', () => { changed(); clearTimeout(previewTimer); previewTimer = setTimeout(() => { refresh(); follow(); }, PREVIEW_DELAY); });
 $('docName').addEventListener('input', changed);
@@ -244,8 +250,9 @@ function insert(snippet, block = false) {
   const c = a + pre.length + at + sel.length;
   replace(a, b, text, c);
 }
-// n 行目へ。たたんだ中なら開く
+// つないだ原稿の n 行目へ。別のファイルなら開き、たたんだ中なら開く
 function gotoLine(n, select = true) {
+  const x = asm.from(n); openFile(x.f); n = x.line;
   const v = src.value; let p = 0; for (let i = 1; i < n; i++) { const q = v.indexOf('\n', p); if (q < 0) break; p = q + 1; }
   const e = v.indexOf('\n', p), end = e < 0 ? v.length : e;
   if (!wide.matches) pane('source');
@@ -260,14 +267,14 @@ function gotoRange(a, b, focus = true) {
 const blockAt = n => { let best = null; for (const e of $('previewBox').querySelectorAll('[data-line]')) if (+e.dataset.line <= n && (!best || +e.dataset.line >= +best.dataset.line)) best = e; return best; };
 function follow(force = false) {
   if (!wide.matches && !force) return;
-  const box = $('previewBox'), best = blockAt(cursorLine());
+  const box = $('previewBox'), best = blockAt(asmLine());
   if (!best) return;
   const r = best.getBoundingClientRect(), b = box.getBoundingClientRect();
   if (r.bottom < b.top + 20 || r.top > b.bottom - 60) box.scrollTop += r.top - b.top - box.clientHeight * 0.3;
 }
 // 書いている行に当たる紙面に印を付ける
 let nowRaf = 0;
-function markNow() { nowRaf ||= requestAnimationFrame(() => { nowRaf = 0; const e = blockAt(cursorLine()), o = $('previewBox').querySelector('.now'); if (o === e) return; o?.classList.remove('now'); e?.classList.add('now'); }); }
+function markNow() { nowRaf ||= requestAnimationFrame(() => { nowRaf = 0; const e = blockAt(asmLine()), o = $('previewBox').querySelector('.now'); if (o === e) return; o?.classList.remove('now'); e?.classList.add('now'); }); }
 $('previewBox').addEventListener('click', e => {
   if (String(getSelection())) return; // 文字を選んでいるときは動かさない
   const t = e.target.closest('[data-target]');
@@ -334,7 +341,7 @@ async function renderSheet() {
   const box = $('sheetBody'), name = sheet, id = ed.rec?.id; let out = [];
   if (name === 'check') {
     const lab = {error: '誤り', warn: '注意', info: '情報'};
-    out = diags.length ? [group('rowlist', diags.map(d => { const b = btn('', () => jump(d.line), d.sev); b.append(el('span', lab[d.sev], 'sev'), d.line + '行　' + d.msg); return b; }))]
+    out = diags.length ? [group('rowlist', diags.map(d => { const b = btn('', () => jump(d.line), d.sev); b.append(el('span', lab[d.sev], 'sev'), where(d.line) + '　' + d.msg); return b; }))]
       : [el('p', '誤りは見つからない。')];
     out.push(el('p', '「誤り」は TeX で組むと止まるか、番号が ?? になるもの。ここで見つからない誤りもあるので、最後は .tex を組んで確かめる。', 'muted small'));
   } else if (name === 'outline') {
@@ -357,6 +364,79 @@ async function renderSheet() {
   box.replaceChildren(...out); if (name === 'outline') markHere();
   if (name === 'find') box.querySelector('input').focus();
 }
+// ---- ファイル：親の .tex に子をつなぐ。順番は親にある \input の順 ------------------
+const hist = new Map(); // 開いていないファイルの、戻す履歴とカーソル
+const part = f => ed.rec.parts.find(p => p.id === f);
+const texts = d => [d.source, ...(d.parts || []).map(p => p.source)];
+const lineCount = d => texts(d).reduce((n, s) => n + s.split('\n').length, 0) + '行' + (d.parts?.length ? ' · ' + (d.parts.length + 1) + 'ファイル' : '');
+const mainFile = () => { let n = safeName(ed.rec.name); while (ed.rec.parts.some(p => p.name.toLowerCase() === n.toLowerCase())) n = 'main_' + n; return n + '.tex'; };
+const fileName = f => f ? (part(f)?.name ?? '？') + '.tex' : mainFile();
+const textOf = f => f ? part(f)?.source ?? '' : ed.rec.source;
+function setText(f, s) { if (f) { const p = part(f); if (p) p.source = s; } else ed.rec.source = s; }
+function openFile(f) {
+  if (f === ed.cur || (f && !part(f))) return;
+  src.commit(); if (src.value !== textOf(ed.cur)) changed(); // 変換中だった文字を取りこぼさない
+  hist.set(ed.cur, src.state()); ed.cur = f; src.load(textOf(f), folds()[foldKey()], hist.get(f)); fileMenu(); foldLabel(); $('foldAll').hidden = !src.foldable; cursor();
+}
+// 開いているファイルは戻せる形で、ほかはそのまま書き換える
+function editText(f, next) {
+  const v = textOf(f); if (next === v) return;
+  if (f !== ed.cur) { setText(f, next); hist.delete(f); changed(); return; }
+  let a = 0, x = v.length, y = next.length; while (a < x && a < y && v[a] === next[a]) a++; while (x > a && y > a && v[x - 1] === next[y - 1]) { x--; y--; }
+  const c = src.selectionStart, k = c <= a ? c : c >= x ? c + y - x : a; src.edit(a, x, next.slice(a, y), k);
+}
+function fileMenu() {
+  const s = $('fileSel'), ps = ed.rec.parts, order = [...new Set(assemble(ed.rec.source, ps).used.map(u => u.id))]; s.hidden = !ps.length;
+  s.replaceChildren(...['', ...order, ...ps.map(p => p.id).filter(i => !order.includes(i))].map(f => { const o = el('option', fileName(f)); o.value = f; return o; })); s.value = ed.cur;
+}
+$('fileSel').onchange = e => { openFile(e.target.value); follow(); if (sheet === 'outline') renderSheet(); };
+const filesChanged = () => { changed(); fileMenu(); refresh(); if (sheet === 'outline') renderSheet(); };
+const linked = name => ['', ...ed.rec.parts.map(p => p.id)].some(f => refs(textOf(f)).some(r => r.name === name));
+function link(name) { if (linked(name)) return; const [at, t] = place(ed.rec.source, name), s = ed.rec.source; editText('', s.slice(0, at) + t + s.slice(at)); }
+function addPart(name, source) { const [p] = newParts([{name, source: lf(source)}]); ed.rec.parts.push(p); link(name); return p; }
+$('partFile').onchange = async e => {
+  const id = ed.rec?.id, files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, 'ja', {numeric: true})), bad = []; e.target.value = ''; let n = 0; // 選んだ順は端末しだいなので、名前の順（1、2、10）に並べる
+  for (const f of files) {
+    let text; try { text = decodeTex(await f.arrayBuffer()).text; } catch { bad.push(f.name); continue; }
+    const body = bodyOf(text);
+    if (body !== null) { if (!await ask('「' + f.name + '」はそれだけで組める原稿（\\documentclass がある）。\n本文だけを取り出して加える？ プリアンブルの定義やパッケージは入らない。', {ok: '本文を加える'})) continue; text = body; }
+    if (ed.rec?.id !== id) return;
+    const name = matchName(f.name, assemble(ed.rec.source, ed.rec.parts).missing.map(m => m.name)) || 'file-' + (ed.rec.parts.length + 1), old = ed.rec.parts.find(p => p.name === name);
+    if (old) { if (!await ask('「' + name + '.tex」はすでにある。中身を置き換える？', {ok: '置き換える'}) || ed.rec?.id !== id) continue; editText(old.id, lf(text)); link(name); } else addPart(name, text);
+    n++;
+  }
+  if (ed.rec?.id !== id) return; if (n) filesChanged(); status(bad.length ? '読み込めない：' + bad.join('、') : n ? n + '件を加えた' : '加えなかった', bad.length > 0);
+};
+async function namePart(msg, value, self = null) { // 使える名前が決まるまで聞く
+  for (;;) {
+    const id = ed.rec.id, v = await ask(msg, {ok: '決める', value}); if (v === null || ed.rec?.id !== id) return null; const n = partName(v);
+    if (!n) { msg = '名前を入れる'; continue; } if (ed.rec.parts.some(p => p !== self && p.name.toLowerCase() === n.toLowerCase())) { msg = '「' + n + '.tex」はすでにある。別の名前にする'; value = v; continue; } return n;
+  }
+}
+async function newPart(name) {
+  if (!name) { let k = ed.rec.parts.length + 1; while (ed.rec.parts.some(p => p.name === 'chapter-' + k)) k++; name = await namePart('新しいファイルの名前（.tex は付けなくてよい）', 'chapter-' + k); if (!name) return; }
+  const head = doc?.deck ? '\\begin{frame}{' : doc?.book ? '\\chapter{' : '\\section{', p = addPart(name, head + (doc?.deck ? '}\n\n\\end{frame}\n' : '}\n\n'));
+  openFile(p.id); filesChanged(); if (!wide.matches) { closeSheet(); pane('source'); } gotoRange(head.length, head.length); status(name + '.tex を作った');
+}
+let fileOpen = ''; // 操作を開いている行
+function filesView() {
+  const ps = ed.rec.parts, tops = () => refs(ed.rec.source).filter(r => ps.some(p => p.name === r.name)), top = tops(), seen = new Set(), rows = [], show = f => { if (!wide.matches) { closeSheet(); pane('source'); } openFile(f); follow(); if (sheet) renderSheet(); };
+  const row = (f, depth, note) => {
+    const p = part(f), r = el('div', null, 'filerow' + (f === ed.cur ? ' here' : '')), go = btn(fileName(f), () => show(f), 'go'); r.style.setProperty('--d', depth); if (note) go.append(el('small', note)); r.append(go); if (f === ed.cur) go.setAttribute('aria-current', 'true'); rows.push(r); if (!p) return;
+    const i = depth === 1 ? top.findIndex(t => t.name === p.name) : -1, move = (d, t, label) => { const b = btn(t, () => { const now = tops(), k = now.findIndex(t => t.name === p.name); if (k >= 0 && now[k + d]) { editText('', swap(ed.rec.source, now[k], now[k + d])); filesChanged(); } }); b.disabled = i < 0 || !top[i + d]; b.setAttribute('aria-label', fileName(f) + ' を' + label); return b; };
+    const more = btn('⋯', () => { fileOpen = fileOpen === f ? '' : f; renderSheet(); }); more.setAttribute('aria-label', fileName(f) + ' の操作'); more.setAttribute('aria-expanded', fileOpen === f); r.append(move(-1, '↑', '前へ'), move(1, '↓', '後ろへ'), more);
+    if (fileOpen !== f) return; const every = fn => { for (const g of ['', ...ed.rec.parts.map(p => p.id)]) editText(g, fn(textOf(g))); };
+    rows.push(group('actions fileacts', [
+      btn('名前を変える', async () => { const n = await namePart('ファイルの名前', p.name, p); if (!n || n === p.name || part(f) !== p) return; const old = p.name; p.name = n; every(s => relink(s, old, n)); filesChanged(); }),
+      linked(p.name) ? btn('組み込みから外す', () => { every(s => unlink(s, p.name)); filesChanged(); status(p.name + '.tex を外した（ファイルは残っている）'); }) : btn('組み込む', () => { link(p.name); filesChanged(); }),
+      btn('削除', async () => { if (!await ask('「' + p.name + '.tex」を削除する？\n中身も消え、↶ では戻せない。', {ok: '削除'}) || part(f) !== p) return; if (ed.cur === f) openFile(''); every(s => unlink(s, p.name)); hist.delete(f); ed.rec.parts = ed.rec.parts.filter(x => x !== p); fileOpen = ''; saveFold('src:' + ed.rec.id + ':' + f, []); filesChanged(); }, 'danger')]));
+  };
+  row('', 0, '親'); for (const u of asm.used) if (part(u.id) && !seen.has(u.id)) { seen.add(u.id); row(u.id, u.depth + 1, u.cmd === 'include' ? '改ページ' : ''); }
+  for (const p of ps) if (!seen.has(p.id)) row(p.id, 1, '組み込まれていない');
+  for (const name of new Set(asm.missing.map(m => m.name))) if (partName(name) === name) { const r = el('div', null, 'filerow'), go = btn(name + '.tex', () => jump(asm.to(...(m => [m.f, m.line])(asm.missing.find(m => m.name === name)))), 'go'); r.style.setProperty('--d', 1); go.append(el('small', 'まだない')); r.append(go, btn('作る', () => newPart(name), 'make')); rows.push(r); }
+  return [el('h3', 'ファイル'), group('files', rows), group('actions', [btn('.tex を加える', () => $('partFile').click(), 'primary'), btn('新しいファイル', () => newPart())]),
+    el('p', '加えた .tex は親の \\input に自動で書き足され、上から順に一つの紙面になる。番号・参照・目次は全体で通る。', 'muted small')];
+}
 // 文書内のフォルダ：部・章・節を入れ子にして折りたたむ。原稿は一つの .tex のままで、開閉の状態だけを端末に覚える
 const FOLD = 'atex.fold';
 const folds = () => { try { return JSON.parse(localStorage.getItem(FOLD)) || {}; } catch { return {}; } };
@@ -372,10 +452,10 @@ function folderTree() {
 }
 function outlineView() {
   if (foldId !== ed.rec.id) { foldId = ed.rec.id; closed = new Set(folds()[foldId] || []); outQ = ''; }
-  if (!doc?.outline.length) return [el('p', '\\section{…} を書くと、節ごとのフォルダがここに並ぶ。', 'muted')];
+  if (!doc?.outline.length) return [el('p', '\\section{…} を書くと、節ごとのフォルダがここに並ぶ。', 'muted'), ...filesView()];
   const q = el('input'), list = el('div', null, 'folders'), acts = el('div', null, 'actions'), rows = folderTree();
   q.id = 'outlineQ'; q.type = 'search'; q.placeholder = '見出しと本文から探す'; q.value = outQ; q.setAttribute('aria-label', '見出しと本文から探す');
-  const lines = src.value.toLowerCase().split('\n'); rows.forEach((r, i) => { r.end = rows[i + 1]?.o.line ?? lines.length + 1; }); // 自分の見出しから次の見出しの前まで
+  const lines = asm.text.toLowerCase().split('\n'); rows.forEach((r, i) => { r.end = rows[i + 1]?.o.line ?? lines.length + 1; }); // 自分の見出しから次の見出しの前まで
   const set = keys => { closed = new Set(keys); saveFold(foldId, [...closed]); draw(); };
   const open = r => { for (let p = r.up; p; p = p.up) if (closed.has(p.key)) return false; return true; };
   function draw(focus = '') {
@@ -390,7 +470,7 @@ function outlineView() {
       const keep = new Set(); for (const r of hits.keys()) for (let p = r; p; p = p.up) keep.add(p);
       show = rows.filter(r => keep.has(r));
     } else show = rows.filter(open);
-    acts.hidden = !!s || !rows.some(r => r.kids);
+    acts.hidden = !!s || !rows.some(r => r.kids); let file = '';
     list.replaceChildren(...show.map(r => {
       const h = hits.get(r), row = el('div', null, 'fold d' + Math.min(r.depth, 6)), name = r.o.text || '（見出しなし）'; row.dataset.at = r.o.line;
       if (r.kids && !s) {
@@ -399,6 +479,7 @@ function outlineView() {
       }
       const go = btn((r.o.slide ? r.o.slide + '枚目　' : r.o.num ? r.o.num + '　' : '') + name, () => jump(h ? h.first : r.o.line), 'go');
       if (h) go.append(el('small', h.n + '件')); else if (closed.has(r.key) && r.kids && !s) go.append(el('small', '中に' + r.kids));
+      const f = asm.from(r.o.line).f; if (asm.multi && f !== file) go.append(el('small', fileName(f))); file = f; // ファイルが変わるところに名前を出す
       row.append(go); return row;
     }));
     if (!show.length) list.append(el('p', '見つからない。', 'muted small'));
@@ -407,11 +488,11 @@ function outlineView() {
   }
   q.oninput = () => { outQ = q.value; draw(); };
   acts.append(btn('すべて閉じる', () => set(rows.filter(r => r.kids).map(r => r.key))), btn('すべて開く', () => set([])));
-  draw(); return [q, acts, list];
+  draw(); return [q, acts, list, ...filesView()];
 }
 // いま書いている場所のフォルダに印を付ける。閉じていれば、それを含むフォルダに付く
 function markHere() {
-  const n = cursorLine(); let at = null;
+  const n = asmLine(); let at = null;
   for (const r of document.querySelectorAll('#sheetBody .fold')) { r.classList.remove('here'); r.querySelector('.go').removeAttribute('aria-current'); if (+r.dataset.at <= n) at = r; }
   if (at && !outQ.trim()) { at.classList.add('here'); at.querySelector('.go').setAttribute('aria-current', 'true'); }
 }
@@ -424,11 +505,13 @@ function bibForm() {
     const v = k => f[k].value.trim(); if (!v('author') && !v('title')) { status('著者か書名を入れる', true); return; }
     let key = v('key').replace(/[\s,{}\\%#]+/g, '') || 'ref' + ((doc?.bib.size || 0) + 1); while (doc?.bib.has(key)) key += 'a';
     const e = k => escapeTex(v(k)), item = '  \\bibitem{' + key + '} ' + e('author') + (v('title') ? '『' + e('title') + '』' : '') + [e('publisher'), v('year') && e('year') + '年'].filter(Boolean).join('、') + '。\n';
-    const a = src.selectionStart, s = src.value, close = s.lastIndexOf('\\end{thebibliography}'), end = s.lastIndexOf('\\end{document}');
-    const cite = '\\cite{' + key + '}', at = close >= 0 ? s.lastIndexOf('\n', close) + 1 : end >= 0 ? end : s.length;
+    const cite = '\\cite{' + key + '}', has = ['', ...ed.rec.parts.map(p => p.id)].find(f => /\\end\{thebibliography\}/.test(textOf(f))), home = has ?? ''; // 文献一覧のあるファイル。なければ親に作る
+    const a = src.selectionStart, s = textOf(home), close = s.lastIndexOf('\\end{thebibliography}'), end = s.lastIndexOf('\\end{document}');
+    const at = close >= 0 ? s.lastIndexOf('\n', close) + 1 : end >= 0 ? end : s.length;
     const text = close >= 0 ? item : (at && s[at - 1] !== '\n' ? '\n' : '') + '\\begin{thebibliography}{99}\n' + item + '\\end{thebibliography}\n\n';
-    replace(at, at, text); // 先に後ろへ足せば、本文側の位置は動かない
-    if (a <= at && a > s.indexOf('\\begin{document}')) replace(a, a, cite);
+    if (home !== ed.cur) { editText(home, s.slice(0, at) + text + s.slice(at)); replace(a, a, cite); }
+    else replace(at, at, text); // 先に後ろへ足せば、本文側の位置は動かない
+    if (home === ed.cur && a <= at && a > s.indexOf('\\begin{document}')) replace(a, a, cite);
     refresh(); renderSheet(); status('文献を加えた');
   }, 'primary');
   return group('', [mk('author', '著者'), mk('title', '書名・論文名'), mk('publisher', '出版社・掲載誌'), mk('year', '年'), mk('key', '引用キー（例：wittgenstein1953。空欄なら自動）'), add]);
@@ -443,15 +526,15 @@ function findForm() {
   const next = (keep = false) => { if (!q.value) return; const v = src.value; let p = v.indexOf(q.value, src.selectionEnd); if (p < 0) p = v.indexOf(q.value); if (p < 0) return; gotoRange(p, p + q.value.length); if (keep) q.focus(); };
   q.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); next(true); } if (e.key === 'Escape') closeSheet(); };
   count();
-  return [q, r, group('actions', [btn('次へ', () => next(), 'primary'), btn('置換', () => { const a = src.selectionStart, b = src.selectionEnd; if (q.value && src.value.slice(a, b) === q.value) replace(a, b, r.value); next(); count(); }), btn('すべて置換', () => { const k = n(); if (!k) return; replace(0, src.value.length, src.value.split(q.value).join(r.value), 0); info.textContent = k + '件を置き換えた（↶ で戻せる）'; })]), info];
+  return [q, r, group('actions', [btn('次へ', () => next(), 'primary'), btn('置換', () => { const a = src.selectionStart, b = src.selectionEnd; if (q.value && src.value.slice(a, b) === q.value) replace(a, b, r.value); next(); count(); }), btn('すべて置換', () => { const k = n(); if (!k) return; replace(0, src.value.length, src.value.split(q.value).join(r.value), 0); info.textContent = k + '件を置き換えた（↶ で戻せる）'; })]), info, ...(ed.rec.parts.length ? [el('p', 'いま開いているファイルの中だけを探す。全体から探すときは OUTLINE の検索を使う。', 'muted small')] : [])];
 }
 
 async function versions(id) {
   const list = (await store.getAll('snapshots')).filter(v => v.docId === id).sort((a, b) => b.created.localeCompare(a.created));
-  const keep = async (name) => { const v = newSnapshot(id, name, src.value); if (!await store.put('snapshots', v)) throw Error(); await backup.markChanged(); };
+  const keep = async (name) => { const v = newSnapshot(id, name, ed.rec.source, ed.rec.parts); if (!await store.put('snapshots', v)) throw Error(); await backup.markChanged(); };
   const add = btn('いまの版を残す', async () => { const n = await ask('版の名前', {ok: '残す', value: '第' + (list.length + 1) + '稿'}); if (n === null) return; try { await keep(n || '無題の版'); status('版を残した'); } catch { status('版を保存できない', true); } renderSheet(); }, 'primary');
-  const rows = list.map(v => { const n = el('div', v.name); n.append(el('small', when(v.created) + ' · ' + v.source.split('\n').length + '行', 'muted')); n.lastChild.style.display = 'block';
-    return group('ver', [n, btn('戻す', async () => { if (!await ask('「' + v.name + '」に戻す？\nいまの原稿は「復元前」の版として残る。', {ok: '戻す'})) return; try { await keep('復元前'); } catch { status('いまの版を残せないため、戻すのをやめた', true); return; } replace(0, src.value.length, v.source, 0); refresh(); renderSheet(); status('版を戻した'); }),
+  const rows = list.map(v => { const n = el('div', v.name); n.append(el('small', when(v.created) + ' · ' + lineCount(v), 'muted')); n.lastChild.style.display = 'block';
+    return group('ver', [n, btn('戻す', async () => { if (!await ask('「' + v.name + '」に戻す？\nいまの原稿は「復元前」の版として残る。', {ok: '戻す'})) return; try { await keep('復元前'); } catch { status('いまの版を残せないため、戻すのをやめた', true); return; } if (ed.rec.parts.length || v.parts?.length) { ed.rec.source = lf(v.source); ed.rec.parts = structuredClone(v.parts || []); hist.clear(); ed.cur = ''; src.load(ed.rec.source, folds()[foldKey()]); fileMenu(); changed(); } else replace(0, src.value.length, v.source, 0); refresh(); renderSheet(); status('版を戻した'); }),
       btn('削除', async () => { if (await ask('「' + v.name + '」の版を削除する？', {ok: '削除'})) { await store.remove('snapshots', v.id); await backup.markChanged(); renderSheet(); } }, 'danger')]); });
   return [add, rows.length ? group('', rows) : el('p', 'まだ版がない。提出や大きな書き換えの前に残しておく。', 'muted small')];
 }
@@ -462,7 +545,7 @@ let pageRule = null;
 function setPage() {
   const sheet = [...document.styleSheets].find(s => s.href?.endsWith('css/tex.css')); if (!sheet || !doc) return;
   if (pageRule !== null) { sheet.deleteRule(pageRule); pageRule = null; }
-  const plainPage = /^[^%\n]*\\pagestyle\s*\{empty\}/m.test(src.value), w = doc.deck && slideWidth(doc.deck.ar);
+  const plainPage = /^[^%\n]*\\pagestyle\s*\{empty\}/m.test(asm.text), w = doc.deck && slideWidth(doc.deck.ar);
   const rule = w ? '@page{size:' + w + 'mm ' + Math.round(w / doc.deck.ar * 100) / 100 + 'mm;margin:0}' : '@page{size:' + doc.page.size + ';margin:25mm' + (plainPage ? '' : ';@bottom-center{content:counter(page);font:10pt serif}') + '}';
   pageRule = sheet.insertRule(rule, sheet.cssRules.length);
 }
@@ -472,10 +555,12 @@ async function exportPDF() {
 }
 addEventListener('beforeprint', () => { if (ed.rec) setPage(); }); // ブラウザのメニューから印刷したときも同じ形にする
 function exportPanel() {
-  const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/i.test(src.value.slice(0, 600)), file = safeName(ed.rec.name) + '.tex';
-  const save1 = btn('.tex を書き出す', async () => { const ok = await saveFile(src.value, file, 'application/x-tex;charset=utf-8'); status(ok ? file + ' を書き出した' : '書き出せなかった。コピーを使う', !ok); }, 'primary');
-  const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(src.value); status('コピーした'); } catch { src.focus(); src.setSelectionRange(0, src.value.length); status('コピーできないため全選択した', true); } });
-  const out = [group('actions', [save1, copy])], boxes = $('previewBox').querySelectorAll('.ph').length;
+  const n = diags.filter(d => d.sev === 'error').length, up = /uplatex/i.test(ed.rec.source.slice(0, 600)), multi = ed.rec.parts.length > 0, file = mainFile();
+  if (previewTimer) refresh(); const whole = multi ? asm.text : src.value;
+  const save1 = btn(multi ? '1つの .tex にまとめて書き出す' : '.tex を書き出す', async () => { const ok = await saveFile(whole, file, 'application/x-tex;charset=utf-8'); status(ok ? file + ' を書き出した' : '書き出せなかった。コピーを使う', !ok); }, multi ? '' : 'primary');
+  const zip = btn('全ファイルを .zip で書き出す', async () => { const name = safeName(ed.rec.name) + '.zip', ok = await saveFile(makeZip([{name: file, text: ed.rec.source}, ...ed.rec.parts.map(p => ({name: p.name + '.tex', text: p.source}))]), name, 'application/zip'); status(ok ? name + ' を書き出した' : '書き出せなかった', !ok); }, 'primary');
+  const copy = btn('原稿をコピー', async () => { try { await navigator.clipboard.writeText(whole); status('コピーした'); } catch { if (multi) { status('コピーできない。書き出しを使う', true); return; } src.focus(); src.setSelectionRange(0, src.value.length); status('コピーできないため全選択した', true); } });
+  const out = [group('actions', [...(multi ? [zip] : []), save1, copy]), ...(multi ? [el('p', '.zip には親の ' + file + ' と子の .tex が入る。Overleaf にはそのまま上げられる。1つにまとめたものは、子の中身を \\input の位置に入れた .tex。', 'muted small')] : [])], boxes = $('previewBox').querySelectorAll('.ph').length;
   if (n) out.push(el('p', 'まだ誤りが' + n + '件ある。CHECK で確かめてから書き出すとよい。'));
   if (!embedded()) out.push(el('h3', 'PDF を書き出す'), btn(doc?.deck ? 'スライドの PDF を書き出す' : 'PDF を書き出す', exportPDF, 'primary'),
     el('p', '開いた画面で「PDF に保存」を選ぶ。iPad・iPhone では共有ボタンから「ファイルに保存」。原稿は端末の外に出ない。', 'small'),
