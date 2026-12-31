@@ -19,6 +19,8 @@ const {ok, finish} = require('./helpers.js');
   ok(!accepts(r('a', T2), null, T2) && accepts(r('a', T3), null, T2), '削除日時と同じ更新日時は拒否し、それより新しければ受け入れる');
   m = mergeRecords([r('a', T1, 'existing')], {}, [], {a: T2});
   ok(m.records.length === 0 && m.deleted.a === T2, '新しい取り込み側の墓標で既存の記録を削除する');
+  m = mergeRecords([r('a', T2, 'x')], {}, [], {a: T2});
+  ok(m.records.length === 0, '墓標と同じ更新日時の記録も削除する');
   const oldDeleted = {a: T3, b: T1};
   const incomingDeleted = {a: T2, b: T2, c: T1};
   const oldDeletedBefore = JSON.stringify(oldDeleted);
