@@ -1,7 +1,7 @@
 // 統合規則の単体試験（ブラウザ不要）: node tests/merge.js
 const {ok, finish} = require('./helpers.js');
 (async () => {
-  const {mergeRecords, accepts, mergeDeleted} = await import('../js/merge.js');
+  const {mergeRecords, accepts, mergeDeleted, isRecord} = await import('../js/merge.js');
   const r = (id, updated, v) => ({id, updated, v});
   const T1 = '2026-12-01T00:00:00.000Z', T2 = '2026-12-02T00:00:00.000Z', T3 = '2026-12-03T00:00:00.000Z';
   let m = mergeRecords([r('a', T1, 'old')], {}, [r('a', T2, 'new')], {});
@@ -14,5 +14,19 @@ const {ok, finish} = require('./helpers.js');
   ok(m.records.length === 1, '削除より後に更新された記録は残る');
   ok(mergeDeleted({a: T1}, {a: T3, b: 'bad'}).a === T3 && !('b' in mergeDeleted({}, {b: 'bad'})), '墓標は新しい日時を残し、不正な日時は捨てる');
   ok(!accepts(r('a', T1), r('a', T1)), '同時刻は既存を残す');
+  m = mergeRecords([r('a', T2, 'existing')], {}, [r('a', T2, 'incoming')], {});
+  ok(m.records[0].v === 'existing', '同じ更新日時なら既存の記録を残す');
+  ok(!accepts(r('a', T2), null, T2) && accepts(r('a', T3), null, T2), '削除日時と同じ更新日時は拒否し、それより新しければ受け入れる');
+  m = mergeRecords([r('a', T1, 'existing')], {}, [], {a: T2});
+  ok(m.records.length === 0 && m.deleted.a === T2, '新しい取り込み側の墓標で既存の記録を削除する');
+  const oldDeleted = {a: T3, b: T1};
+  const incomingDeleted = {a: T2, b: T2, c: T1};
+  const oldDeletedBefore = JSON.stringify(oldDeleted);
+  const incomingDeletedBefore = JSON.stringify(incomingDeleted);
+  const deleted = mergeDeleted(oldDeleted, incomingDeleted);
+  ok(deleted.a === T3 && deleted.b === T2 && deleted.c === T1, '古い墓標で新しい削除日時を上書きしない');
+  ok(JSON.stringify(oldDeleted) === oldDeletedBefore && JSON.stringify(incomingDeleted) === incomingDeletedBefore, '墓標の統合で入力オブジェクトを書き換えない');
+  ok(isRecord(r('a', T1)), 'id と updated が正しい記録を認める');
+  ok([null, 'record', {}, r('', T1), r(1, T1), {id: 'a'}, r('a', ''), r('a', 'not-a-date')].every(x => !isRecord(x)), '不正な形や日時の記録を拒否する');
   finish();
 })();
